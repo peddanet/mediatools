@@ -45,17 +45,29 @@ classDiagram
     +ffmpeg
     +process
     +aborted
+    +failure
     +init(crf, threads, probe, logger, ffmpeg, niceness, decode, preset)
     +clone()
     +default_threads()
     +command(src, dst)
     +encode(src, dst, on_progress)
+    -_progress_line(proc, watch, line, duration, on_progress)
+    -_watch(proc, watch, done)
+    -_stop(proc, reason)
     +abort()
     -_log_tail(log_path, lines)
     +validate(src, dst)
     +lost_streams(src, dst)
     -_info(args)
     -_error(args)
+  }
+  class _Progress {
+    +out_time
+    +frames
+    +mark_time
+    +mark_clock
+    +init(clock)
+    +mark(clock)
   }
   class EstimateCommand {
     +root
@@ -410,7 +422,7 @@ classDiagram
     -_record_one_hevc(path)
     -_encode_and_replace(path, size, out, database)
     -_length(path)
-    -_complete(path, size, out, database, ok, length, took, share)
+    -_complete(path, size, out, database, ok, length, took, share, reason)
     -_result(item)
     -_show(name, fraction, size)
     -_poll_stop(force)
@@ -539,6 +551,7 @@ classDiagram
     +seconds(quality, files, length)
     +speed(quality)
   }
+  HevcEncoder ..> _Progress
   EstimateCommand ..> JobEntry
   EstimateCommand ..> JobRegistry
   EstimateCommand ..> JobSpec

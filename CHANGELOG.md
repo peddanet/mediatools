@@ -5,6 +5,25 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.17.3] - 2026-11-28
+
+### Fixed
+- shrink writes the video with `-fps_mode passthrough` (needs ffmpeg 5.1 or
+  newer): every source frame is written once with its own time stamp. For
+  clips with a variable frame rate and a time base of 1/90000 the MP4
+  muxer chose 90000 frames/s and ffmpeg filled the gaps with duplicates; a
+  21 s clip would have taken more than 8 hours (measured: 0.05 s encoded
+  in 60 s, 4440 duplicated frames) and blocked a requested reload for that
+  long. With passthrough it took 52 s.
+
+### Added
+- Two watchdogs stop an encode that cannot finish: no progress (the
+  encoded position advanced by less than 1 s of video in 10 min) and mass
+  duplicated frames (more than 1000 and more than half of all frames).
+  ffmpeg gets SIGTERM, SIGKILL after 10 s; the original is kept, ffmpeg's
+  messages are kept, and the failure row names the reason instead of
+  `encode or validation failed`.
+
 ## [1.17.2] - 2026-11-28
 
 ### Changed

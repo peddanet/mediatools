@@ -457,8 +457,9 @@ class Shrinker:
         except Exception as err:                   # pylint: disable=broad-except
             self.log.error("encode of %s failed: %s", item.path, err)
             ok = False
+        reason = getattr(self.state["encoders"][item.slot], "failure", "")
         self._complete(item.path, item.size, item.out, item.database, ok, item.length,
-                       time.monotonic() - item.started, busy)
+                       time.monotonic() - item.started, busy, reason)
         if last_in_folder:
             with contextlib.suppress(OSError):
                 os.rmdir(os.path.dirname(item.out))
@@ -707,7 +708,8 @@ class Shrinker:
         length = self._length(path)
         started = time.monotonic()
         ok = self.encoder.encode(path, out, lambda fraction: self._show(name, fraction, size))
-        self._complete(path, size, out, database, ok, length, time.monotonic() - started)
+        self._complete(path, size, out, database, ok, length, time.monotonic() - started,
+                       reason=getattr(self.encoder, "failure", ""))
 
     def _length(self, path: str) -> float | None:
         """Return the playing time from the duration cache.
@@ -725,7 +727,7 @@ class Shrinker:
 
     # pylint: disable-next=too-many-arguments,too-many-positional-arguments
     def _complete(self, path: str, size: int, out: str, database: ShrinkDatabase, ok: bool,
-                  length: float | None, took: float, share: int = 1) -> None:
+                  length: float | None, took: float, share: int = 1, reason: str = "") -> None:
         """Check the result of one encode and replace the original.
 
         Args:
@@ -738,6 +740,8 @@ class Shrinker:
             took: Wall-clock seconds of the encode.
             share: Encodes that ran at the same time; the speed measurement
                 counts ``took / share``.
+            reason: Why the encoder stopped ffmpeg (watchdog), or empty; it
+                replaces the generic cause in the database.
         """
         if self.flags["abort"]:
             self._remove_quietly(out)
@@ -748,7 +752,7 @@ class Shrinker:
             self.stats["failed"] += 1
             self._remove_quietly(out)
             self._keep_ffmpeg_log(out, path)
-            self._record_failure(path, "FAILED", "encode or validation failed")
+            self._record_failure(path, "FAILED", reason or "encode or validation failed")
             self._result(FileResult(path, "FAILED", size, None, length, took))
             return
         out_size = self._size_or_none(out)
