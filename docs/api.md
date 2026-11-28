@@ -3249,6 +3249,27 @@ the lowest CPU priority (``nice`` 19): it still uses every idle CPU,
 but yields at once when the user works, so the desktop stays
 responsive.
 
+**Frame timing.** The video is written with ``-fps_mode passthrough``
+(ffmpeg 5.1 or newer): every source frame is written once with its own
+time stamp. Without it, ffmpeg's MP4 muxer picks a constant frame rate
+from the stream's ``r_frame_rate``; for a variable-rate source with a
+time base of 1/90000 that is 90000 frames/s, and ffmpeg then inserts
+duplicates to fill every 1/90000 s. One 21 s clip became an encode of
+about 1.9 million frames that would have run for hours.
+
+**Watchdogs.** Two checks stop an encode that cannot finish in a
+reasonable time, keep the original and set :attr:`failure`:
+
+* *no progress*: the encoded position (``out_time``) advanced by less
+  than :attr:`STALL_ADVANCE` seconds of video during the last
+  :attr:`STALL_SECONDS` (10 min) - ffmpeg hangs or crawls;
+* *duplicated frames*: ffmpeg reports more than :attr:`DUP_MIN`
+  duplicated frames and they are more than :attr:`DUP_SHARE` of all
+  frames written - the frame-rate fault described above.
+
+A stopped ffmpeg gets SIGTERM and, if it is still running after
+:attr:`KILL_GRACE` seconds, SIGKILL.
+
 ffmpeg runs in its own session (process group): a Ctrl+C in the
 terminal reaches only mediatools, which decides whether the current
 encode finishes or is stopped with :meth:`abort`. Progress is read from
@@ -3269,6 +3290,7 @@ Attributes:
     ffmpeg: Name or path of the ffmpeg executable.
     process: Running ffmpeg process, if any.
     aborted: True after :meth:`abort` during the current encode.
+    failure: Reason a watchdog stopped the current encode, else empty.
 ~~~
 
 **`__init__`**
@@ -3359,7 +3381,55 @@ Args:
     on_progress: Called with the encoded fraction (0..1) of the file.
 
 Returns:
-    True only for a validated result; False on error or abort.
+    True only for a validated result; False on error, abort or when a
+    watchdog stopped ffmpeg (then :attr:`failure` names the reason).
+~~~
+
+**`_progress_line`**
+
+~~~text
+_progress_line(
+    self,
+    proc: subprocess.Popen,
+    watch: _Progress,
+    line: str,
+    duration: float,
+    on_progress: Callable[[float], None] | None,
+) -> None
+
+Evaluate one line of ffmpeg's ``-progress`` output.
+
+Args:
+    proc: The running ffmpeg.
+    watch: Progress state shared with the watchdog thread.
+    line: ``key=value`` line.
+    duration: Playing time of the input in seconds (0 if unknown).
+    on_progress: Progress callback, or None.
+~~~
+
+**`_watch`**
+
+~~~text
+_watch(self, proc: subprocess.Popen, watch: _Progress, done: threading.Event) -> None
+
+Stop ffmpeg when its encoded position does not advance (thread).
+
+Args:
+    proc: The running ffmpeg.
+    watch: Progress state, updated by the reading loop.
+    done: Set when ffmpeg has ended.
+~~~
+
+**`_stop`**
+
+~~~text
+_stop(self, proc: subprocess.Popen, reason: str) -> None
+
+Stop ffmpeg for a watchdog: SIGTERM, SIGKILL after a grace period.
+
+Args:
+    proc: The running ffmpeg.
+    reason: Stored in :attr:`failure`.
 ~~~
 
 **`abort`**
@@ -3440,6 +3510,40 @@ Log at ERROR level if a logger is set.
 
 Args:
     *args: Format string and arguments for :meth:`logging.Logger.error`.
+~~~
+
+### `_Progress` (`mediatools.shrink.encoder`) {.unnumbered}
+
+~~~text
+Encoded position of a running ffmpeg, shared with the watchdog.
+
+Attributes:
+    out_time: Encoded position in seconds (``out_time_us``).
+    frames: Frames written so far (``frame``).
+    mark_time: Position at the last noted advance.
+    mark_clock: Monotonic clock at the last noted advance.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, clock: float)
+
+Start at position 0.
+
+Args:
+    clock: Monotonic clock at the start of ffmpeg.
+~~~
+
+**`mark`**
+
+~~~text
+mark(self, clock: float) -> None
+
+Note the current position as an advance.
+
+Args:
+    clock: Monotonic clock now.
 ~~~
 
 ### `EstimateCommand` (`mediatools.shrink.estimatecommand`) {.unnumbered}
@@ -6730,6 +6834,7 @@ _complete(
     length: float | None,
     took: float,
     share: int = 1,
+    reason: str = '',
 ) -> None
 
 Check the result of one encode and replace the original.
@@ -6744,6 +6849,8 @@ Args:
     took: Wall-clock seconds of the encode.
     share: Encodes that ran at the same time; the speed measurement
         counts ``took / share``.
+    reason: Why the encoder stopped ffmpeg (watchdog), or empty; it
+        replaces the generic cause in the database.
 ~~~
 
 **`_result`**

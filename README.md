@@ -138,7 +138,7 @@ Everything except the system packages in step 1 runs as a **normal user**.
 | Tool | Needed by | Debian/Ubuntu package |
 |---|---|---|
 | Python ≥ 3.12 (standard library only) | all | `python3` |
-| ffmpeg, ffprobe with libx265 | shrink, triage, broken | `ffmpeg` |
+| ffmpeg ≥ 5.1, ffprobe with libx265 | shrink, triage, broken | `ffmpeg` |
 | VLC or mpv | triage, broken | `vlc` / `mpv` |
 | gio (trash) | triage, broken | `libglib2.0-bin` |
 | rsync ≥ 3.0 | sync, snapshot | `rsync` |
