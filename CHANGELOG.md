@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.17.4] - 2026-11-28
+
 ### Fixed
 - shrink keeps the original when the encoded output is not smaller (larger
   or of equal size): the output is deleted, the result table and the log
