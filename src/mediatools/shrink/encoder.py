@@ -5,6 +5,7 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 
@@ -43,6 +44,27 @@ class HevcEncoder:
     but yields at once when the user works, so the desktop stays
     responsive.
 
+    **Frame timing.** The video is written with ``-fps_mode passthrough``
+    (ffmpeg 5.1 or newer): every source frame is written once with its own
+    time stamp. Without it, ffmpeg's MP4 muxer picks a constant frame rate
+    from the stream's ``r_frame_rate``; for a variable-rate source with a
+    time base of 1/90000 that is 90000 frames/s, and ffmpeg then inserts
+    duplicates to fill every 1/90000 s. One 21 s clip became an encode of
+    about 1.9 million frames that would have run for hours.
+
+    **Watchdogs.** Two checks stop an encode that cannot finish in a
+    reasonable time, keep the original and set :attr:`failure`:
+
+    * *no progress*: the encoded position (``out_time``) advanced by less
+      than :attr:`STALL_ADVANCE` seconds of video during the last
+      :attr:`STALL_SECONDS` (10 min) - ffmpeg hangs or crawls;
+    * *duplicated frames*: ffmpeg reports more than :attr:`DUP_MIN`
+      duplicated frames and they are more than :attr:`DUP_SHARE` of all
+      frames written - the frame-rate fault described above.
+
+    A stopped ffmpeg gets SIGTERM and, if it is still running after
+    :attr:`KILL_GRACE` seconds, SIGKILL.
+
     ffmpeg runs in its own session (process group): a Ctrl+C in the
     terminal reaches only mediatools, which decides whether the current
     encode finishes or is stopped with :meth:`abort`. Progress is read from
@@ -63,6 +85,7 @@ class HevcEncoder:
         ffmpeg: Name or path of the ffmpeg executable.
         process: Running ffmpeg process, if any.
         aborted: True after :meth:`abort` during the current encode.
+        failure: Reason a watchdog stopped the current encode, else empty.
     """
 
     TOL_ABS = 1.0
@@ -71,6 +94,13 @@ class HevcEncoder:
     KEEP_STREAMS = True
     VERIFY_MIN = 600.0
     VERIFY_FACTOR = 2.0
+
+    STALL_SECONDS = 600.0
+    STALL_ADVANCE = 1.0
+    DUP_MIN = 1000
+    DUP_SHARE = 0.5
+    KILL_GRACE = 10.0
+    WATCH_INTERVAL = 5.0
 
     NICENESS = 19
     PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow",
@@ -109,6 +139,7 @@ class HevcEncoder:
         self.ffmpeg = ffmpeg
         self.process: subprocess.Popen | None = None
         self.aborted = False
+        self.failure = ""
 
     def clone(self) -> HevcEncoder:
         """Return an encoder with the same settings for a parallel slot.
@@ -148,7 +179,7 @@ class HevcEncoder:
         return prefix + [
             self.ffmpeg, "-nostdin", "-y", "-hide_banner", "-nostats",
             "-progress", "pipe:1", "-threads", str(self.threads), "-i", src,
-            *streams, "-preset", self.preset, "-crf", str(self.crf),
+            *streams, "-fps_mode", "passthrough", "-preset", self.preset, "-crf", str(self.crf),
             "-x265-params", f"pools={self.threads}", dst]
 
     def encode(self, src: str, dst: str,
@@ -161,27 +192,37 @@ class HevcEncoder:
             on_progress: Called with the encoded fraction (0..1) of the file.
 
         Returns:
-            True only for a validated result; False on error or abort.
+            True only for a validated result; False on error, abort or when a
+            watchdog stopped ffmpeg (then :attr:`failure` names the reason).
         """
         cmd = self.command(src, dst)
         self._info("ffmpeg: %s", " ".join(cmd))
         duration = self.probe.duration(src) or 0.0
         log_path = dst + ".ffmpeg.log"
         self.aborted = False
+        self.failure = ""
         with open(log_path, "w", encoding="utf-8", errors="replace") as ff_log:
             # own session: terminal signals do not reach ffmpeg directly
             with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                   stderr=ff_log, text=True, start_new_session=True) as proc:
                 self.process = proc
+                watch = _Progress(time.monotonic())
+                done = threading.Event()
+                guard = threading.Thread(target=self._watch, args=(proc, watch, done),
+                                         name="ffmpeg-watchdog", daemon=True)
+                guard.start()
                 for line in proc.stdout or []:
-                    if on_progress and duration > 0 and line.startswith("out_time_us="):
-                        value = line.split("=", 1)[1].strip()
-                        if value.isdigit():
-                            on_progress(min(1.0, int(value) / 1e6 / duration))
+                    self._progress_line(proc, watch, line, duration, on_progress)
                 returncode = proc.wait()
+                done.set()
+                guard.join()
                 self.process = None
         if self.aborted:
             self._info("encoding aborted, original kept: %s", src)
+            return False
+        if self.failure:
+            self._error("ffmpeg stopped: %s, original kept: %s", self.failure, src)
+            self._log_tail(log_path)
             return False
         if returncode != 0:
             self._error("ffmpeg exit code %i, original kept: %s", returncode, src)
@@ -194,6 +235,69 @@ class HevcEncoder:
             return False
         os.remove(log_path)
         return True
+
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def _progress_line(self, proc: subprocess.Popen, watch: _Progress, line: str,
+                       duration: float, on_progress: Callable[[float], None] | None) -> None:
+        """Evaluate one line of ffmpeg's ``-progress`` output.
+
+        Args:
+            proc: The running ffmpeg.
+            watch: Progress state shared with the watchdog thread.
+            line: ``key=value`` line.
+            duration: Playing time of the input in seconds (0 if unknown).
+            on_progress: Progress callback, or None.
+        """
+        key, _, value = line.strip().partition("=")
+        if not value.isdigit():
+            return
+        if key == "out_time_us":
+            watch.out_time = int(value) / 1e6
+            if on_progress and duration > 0:
+                on_progress(min(1.0, watch.out_time / duration))
+        elif key == "frame":
+            watch.frames = int(value)
+        elif key == "dup_frames":
+            dup = int(value)
+            if dup > self.DUP_MIN and dup > watch.frames * self.DUP_SHARE and not self.failure:
+                self._stop(proc, f"ffmpeg duplicated {dup} of {watch.frames} frames "
+                                 f"(frame-rate fault of the source)")
+
+    def _watch(self, proc: subprocess.Popen, watch: _Progress, done: threading.Event) -> None:
+        """Stop ffmpeg when its encoded position does not advance (thread).
+
+        Args:
+            proc: The running ffmpeg.
+            watch: Progress state, updated by the reading loop.
+            done: Set when ffmpeg has ended.
+        """
+        while not done.wait(self.WATCH_INTERVAL):
+            now = time.monotonic()
+            if watch.out_time >= watch.mark_time + self.STALL_ADVANCE:
+                watch.mark(now)
+            elif now - watch.mark_clock >= self.STALL_SECONDS and not self.failure:
+                self._stop(proc, f"no progress for {self.STALL_SECONDS / 60:g} min "
+                                 f"(position {watch.out_time:.1f} s)")
+                return
+
+    def _stop(self, proc: subprocess.Popen, reason: str) -> None:
+        """Stop ffmpeg for a watchdog: SIGTERM, SIGKILL after a grace period.
+
+        Args:
+            proc: The running ffmpeg.
+            reason: Stored in :attr:`failure`.
+        """
+        self.failure = reason
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                return
+            try:
+                proc.wait(timeout=self.KILL_GRACE)
+                return
+            except subprocess.TimeoutExpired:
+                continue
 
     def abort(self) -> None:
         """Stop a running encode (SIGTERM to ffmpeg's process group)."""
@@ -311,3 +415,34 @@ class HevcEncoder:
         """
         if self.log:
             self.log.error(*args)
+
+
+class _Progress:
+    """Encoded position of a running ffmpeg, shared with the watchdog.
+
+    Attributes:
+        out_time: Encoded position in seconds (``out_time_us``).
+        frames: Frames written so far (``frame``).
+        mark_time: Position at the last noted advance.
+        mark_clock: Monotonic clock at the last noted advance.
+    """
+
+    def __init__(self, clock: float):
+        """Start at position 0.
+
+        Args:
+            clock: Monotonic clock at the start of ffmpeg.
+        """
+        self.out_time = 0.0
+        self.frames = 0
+        self.mark_time = 0.0
+        self.mark_clock = clock
+
+    def mark(self, clock: float) -> None:
+        """Note the current position as an advance.
+
+        Args:
+            clock: Monotonic clock now.
+        """
+        self.mark_time = self.out_time
+        self.mark_clock = clock

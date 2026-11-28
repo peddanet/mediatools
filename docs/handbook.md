@@ -666,8 +666,8 @@ them.
 
    ~~~text
    nice -n 19 ffmpeg -nostdin -y -hide_banner -nostats -progress pipe:1 \
-          -threads N -i SRC -map 0 -c copy -c:V libx265 -preset P -crf 28 \
-          -x265-params pools=N TMP
+          -threads N -i SRC -map 0 -c copy -c:V libx265 -fps_mode passthrough \
+          -preset P -crf 28 -x265-params pools=N TMP
    ~~~
 
    **Only the picture is re-encoded** (since 1.12.0): `-map 0` takes every
@@ -684,6 +684,27 @@ them.
    every CPU, so `pools=N` caps it. One CPU stays free for the desktop.
    `nice -n 19` gives ffmpeg the lowest CPU priority: it still uses idle
    CPUs, but yields at once to interactive programs.
+
+   **Frame timing is passed through** (since 1.17.3, needs ffmpeg 5.1 or
+   newer): `-fps_mode passthrough` writes every source frame once with its
+   own time stamp. Without it the MP4 muxer chooses a constant frame rate
+   from the stream's `r_frame_rate`. Short clips from social-media apps
+   often have a variable frame rate and a time base of 1/90000; ffmpeg then
+   took 90000 frames/s and filled every 1/90000 s with a duplicate. A 21 s
+   clip of 1522 frames became an encode of about 1.9 million frames: after
+   60 s only 0.05 s of the clip were encoded (4440 duplicates), so the
+   encode would have run for more than 8 hours. With passthrough the same
+   clip took 52 s without a single duplicate.
+
+   **Watchdogs** stop an encode that cannot finish in reasonable time; the
+   original is kept and the reason is logged and stored in the failure row:
+
+   | Check | Stops ffmpeg when | Reason in the log and database |
+   |---|---|---|
+   | no progress | the encoded position advanced by less than 1 s of video in 10 min | `no progress for 10 min (position P s)` |
+   | duplicated frames | more than 1000 duplicated frames, and more than half of all frames written | `ffmpeg duplicated D of F frames (frame-rate fault of the source)` |
+
+   ffmpeg gets SIGTERM, and SIGKILL if it still runs 10 s later.
 
    in its own process group and accepts the result only if the exit code
    is 0, the output is not empty and at least 2 % of the input's size, has
@@ -901,6 +922,7 @@ sqlite3 -readonly -header -column ~/Pictures/collection/A/Videos/shrink.db \
 | Ctrl+C a second time, SIGTERM, SIGHUP (terminal of a `--foreground` run closed) | ffmpeg is stopped at once; its partial output is deleted; the original stays untouched |
 | power failure, kill -9 | see the replacement journal below |
 | ffmpeg cannot encode a file, or the output fails validation | logged as `FAILED`, failure row written, ffmpeg messages kept, run continues, exit code 2 |
+| ffmpeg makes no progress for 10 min or duplicates most frames | ffmpeg stopped, logged as `FAILED` with the watchdog's reason, failure row written, ffmpeg messages kept, run continues, exit code 2 |
 | video data cannot be decoded (still encrypted, scrambled) | set aside as `BROKEN` before encoding: not encoded, original untouched, failure row written; exit code unchanged |
 | a video failed in an earlier run, size unchanged | left out, listed as `FAILED BEFORE`; `--retry-failed` includes it |
 | `mediatools shrink` while another shrink runs | refused at once with the PID and the hints `attach` / `stop`, exit code 3 |
@@ -2088,6 +2110,7 @@ Architecture, UML diagrams and the API reference are in
 |---|---|---|
 | `required tool(s) not found` | ffmpeg, rsync, gio or player missing | install the package named in the message |
 | shrink: `FAILED … ffmpeg exit code` | input damaged or unsupported | `ffprobe -v error FILE` |
+| shrink: `FAILED … no progress for 10 min` or `… duplicated D of F frames` | ffmpeg hangs, or a frame-rate fault of the source | kept ffmpeg log in `logs/ffmpeg/`; `ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate,avg_frame_rate,time_base FILE` |
 | shrink: `BROKEN`, `video data cannot be decoded` | sample data still encrypted (encryption boxes stripped) or scrambled; container and duration look normal | `ffmpeg -v error -t 10 -i FILE -f null -` shows the decoder errors; the file cannot be repaired without the original data |
 | sync refuses target: `cannot store hard links` | target is exFAT/FAT/NTFS | use ext4, btrfs or XFS |
 | sync: `not writable` | target directory owned by root | see the command below |
