@@ -10,9 +10,12 @@ flowchart TD
   C -- yes --> R1[record in DB, no re-encode<br/>row: HEVC]
   C -- no --> TD{trial decode of the first 10 s:<br/>10 or more decoder errors?}
   TD -- yes --> BR[not encoded, original kept<br/>failure noted; row: BROKEN]
-  TD -- no --> E[ffmpeg libx265 at nice 19<br/>into newShrinkedFiles/]
+  TD -- no --> E[ffmpeg libx265 at nice 19<br/>-fps_mode passthrough<br/>into newShrinkedFiles/]
+  E -- "no progress 10 min or<br/>mass duplicated frames" --> WD[ffmpeg stopped, original kept<br/>failure noted with the reason<br/>row: FAILED, continue]
   E --> V{exit 0, output at least 2 %,<br/>video stream, duration matches,<br/>output decodes?}
   V -- no --> F[original kept, failure noted,<br/>ffmpeg messages kept in logs/ffmpeg/<br/>row: FAILED, continue]
   V -- yes --> K{--keep-copies?}
   K -- yes --> KC[keep copy, record nothing<br/>row: copy]
-  K -- no --> W[ReplaceJournal: copy into the original inode<br/>+ record; row: shrunk]
+  K -- no --> L{output smaller<br/>than the original?}
+  L -- no --> LG[output deleted, original kept<br/>failure noted; row: LARGER]
+  L -- yes --> W[ReplaceJournal: copy into the original inode<br/>+ record; row: shrunk]

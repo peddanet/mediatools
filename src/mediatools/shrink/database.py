@@ -226,7 +226,7 @@ class ShrinkDatabase:
 
         Args:
             file_path: Absolute path of the video.
-            status: ``FAILED`` or ``BROKEN``.
+            status: ``FAILED``, ``BROKEN`` or ``LARGER``.
             reason: Short cause.
         """
         name = os.path.basename(file_path)

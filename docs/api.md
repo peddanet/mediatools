@@ -3087,7 +3087,7 @@ Note that a file could not be shrunk (call :meth:`ensure` first).
 
 Args:
     file_path: Absolute path of the video.
-    status: ``FAILED`` or ``BROKEN``.
+    status: ``FAILED``, ``BROKEN`` or ``LARGER``.
     reason: Short cause.
 ~~~
 
@@ -3789,8 +3789,8 @@ Outcome of one video.
 Attributes:
     path: Absolute path of the video.
     status: ``shrunk``, ``copy`` (review mode), ``HEVC`` (recorded
-        without encoding), ``FAILED`` or ``BROKEN`` (data not decodable,
-        set aside).
+        without encoding), ``FAILED``, ``BROKEN`` (data not decodable,
+        set aside) or ``LARGER`` (output not smaller, original kept).
     source: Size before, in bytes.
     result: Size after, in bytes, or None (failed, HEVC, broken).
     length: Playing time in seconds, or None if unknown.
@@ -6420,9 +6420,11 @@ Attributes:
     stats: Counters ``shrunk``, ``hevc``, ``skipped``, ``short``,
         ``failed``, ``broken``, ``failed_before`` (left out: recorded as
         failed), ``regrown`` (recorded, but larger again: planned),
-        ``copies``, ``recovered``.
+        ``copies``, ``recovered``, ``larger`` (output not smaller than
+        the original: original kept).
     found: ``failed`` - paths that could not be encoded; ``broken`` -
-        paths whose data could not be decoded; ``failed_before`` - paths
+        paths whose data could not be decoded; ``larger`` - paths whose
+        output was not smaller; ``failed_before`` - paths
         left out as recorded failures; ``leftovers`` -
         ``(folder, files, bytes)`` of leftover work folders; ``hevc`` -
         ``(path, size)`` of planned videos that are already HEVC.
@@ -6751,7 +6753,7 @@ Note a failed video in its directory's database (not in review mode).
 
 Args:
     path: Video file.
-    status: ``FAILED`` or ``BROKEN``.
+    status: ``FAILED``, ``BROKEN`` or ``LARGER``.
     reason: Short cause for the log and the database.
 ~~~
 
@@ -6851,6 +6853,22 @@ Args:
         counts ``took / share``.
     reason: Why the encoder stopped ffmpeg (watchdog), or empty; it
         replaces the generic cause in the database.
+~~~
+
+**`_not_smaller`**
+
+~~~text
+_not_smaller(self, item: FileResult, out: str) -> None
+
+Keep the original when the encoded output is not smaller.
+
+The output is deleted; the video is recorded as ``LARGER`` in the
+failures of its directory's database, so later runs leave it out
+(``--retry-failed`` includes it again).
+
+Args:
+    item: Outcome with status ``LARGER`` and both sizes.
+    out: Output path in ``newShrinkedFiles/``.
 ~~~
 
 **`_result`**

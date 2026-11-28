@@ -24,7 +24,7 @@ class LogBackfill:
 
     LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:,\d+)? \S+\s+(│.*│)\s*$")
     ROOT = re.compile(r"shrink root: (.+?)  mode: ")
-    STATUSES = ("shrunk", "copy", "FAILED", "BROKEN", "HEVC")
+    STATUSES = ("shrunk", "copy", "FAILED", "BROKEN", "HEVC", "LARGER")
     CELLS = 9
 
     def __init__(self, folder: str):
