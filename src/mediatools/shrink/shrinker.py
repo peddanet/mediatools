@@ -114,9 +114,11 @@ class Shrinker:
         stats: Counters ``shrunk``, ``hevc``, ``skipped``, ``short``,
             ``failed``, ``broken``, ``failed_before`` (left out: recorded as
             failed), ``regrown`` (recorded, but larger again: planned),
-            ``copies``, ``recovered``.
+            ``copies``, ``recovered``, ``larger`` (output not smaller than
+            the original: original kept).
         found: ``failed`` - paths that could not be encoded; ``broken`` -
-            paths whose data could not be decoded; ``failed_before`` - paths
+            paths whose data could not be decoded; ``larger`` - paths whose
+            output was not smaller; ``failed_before`` - paths
             left out as recorded failures; ``leftovers`` -
             ``(folder, files, bytes)`` of leftover work folders; ``hevc`` -
             ``(path, size)`` of planned videos that are already HEVC.
@@ -161,10 +163,11 @@ class Shrinker:
         self.display = display
         self.stats = {"shrunk": 0, "hevc": 0, "skipped": 0, "short": 0, "failed": 0,
                       "broken": 0, "failed_before": 0, "regrown": 0, "copies": 0,
-                      "recovered": 0, "small": 0, "older": 0, "retry_broken": 0}
+                      "recovered": 0, "small": 0, "older": 0, "retry_broken": 0,
+                      "larger": 0}
         self.state["encoders"] = [self.encoder]
         self.found: dict[str, list] = {"failed": [], "broken": [], "failed_before": [],
-                                       "leftovers": [], "hevc": []}
+                                       "leftovers": [], "hevc": [], "larger": []}
         self.planner = ShrinkPlanner(self.root, logger, self.opts, probe, self.state,
                                      self.database, ReplaceJournal(logger),
                                      (self.stats, self.found))
@@ -643,7 +646,7 @@ class Shrinker:
 
         Args:
             path: Video file.
-            status: ``FAILED`` or ``BROKEN``.
+            status: ``FAILED``, ``BROKEN`` or ``LARGER``.
             reason: Short cause for the log and the database.
         """
         if self.opts.keep_copies:
@@ -761,11 +764,35 @@ class Shrinker:
             self.stats["copies"] += 1
             self._result(FileResult(path, "copy", size, out_size, length, took))
             return
+        if out_size is not None and out_size >= size:
+            self._not_smaller(FileResult(path, "LARGER", size, out_size, length, took), out)
+            return
         self.planner.journal.replace(out, path, database)
         self.stats["shrunk"] += 1
         if out_size is not None:
             self.state["space"].add(size, out_size)
         self._result(FileResult(path, "shrunk", size, out_size, length, took))
+
+    def _not_smaller(self, item: FileResult, out: str) -> None:
+        """Keep the original when the encoded output is not smaller.
+
+        The output is deleted; the video is recorded as ``LARGER`` in the
+        failures of its directory's database, so later runs leave it out
+        (``--retry-failed`` includes it again).
+
+        Args:
+            item: Outcome with status ``LARGER`` and both sizes.
+            out: Output path in ``newShrinkedFiles/``.
+        """
+        result = item.result or 0
+        self.log.warning("output not smaller than the original (%.1f MB -> %.1f MB), "
+                         "original kept: %s", item.source / 1e6, result / 1e6, item.path)
+        self._remove_quietly(out)
+        self.found["larger"].append(item.path)
+        self.stats["larger"] += 1
+        self._record_failure(item.path, "LARGER", f"output not smaller than the original "
+                                                  f"({item.source / 1e6:.1f} MB -> {result / 1e6:.1f} MB)")
+        self._result(item)
 
     def _result(self, item: FileResult) -> None:
         """Add a row to the result table, if one is set.
@@ -896,10 +923,10 @@ class Shrinker:
         self.log.info("=" * 70)
         self.log.info("shrunk and recorded: %i | already HEVC: %i | processed before (DB): %i "
                       "| too short: %i | copies kept: %i | recovered: %i | failed: %i "
-                      "| not decodable: %i | left out (failed before): %i",
+                      "| not decodable: %i | not smaller, kept: %i | left out (failed before): %i",
                       counts["shrunk"], counts["hevc"], counts["skipped"], counts["short"],
                       counts["copies"], counts["recovered"], counts["failed"],
-                      counts["broken"], counts["failed_before"])
+                      counts["broken"], counts["larger"], counts["failed_before"])
         for line in self.state["space"].summary():
             self.log.info("%s", line)
         if self.flags["stop"]:
@@ -908,6 +935,8 @@ class Shrinker:
             self.log.info("  FAILED: %s", path)
         for path in self.found["broken"]:
             self.log.info("  BROKEN (not decodable, kept): %s", path)
+        for path in self.found["larger"]:
+            self.log.info("  LARGER (output not smaller, original kept): %s", path)
         if self.found["failed_before"]:
             self.log.info("left out because they failed before (retry with --retry-failed):")
         for path in self.found["failed_before"]:

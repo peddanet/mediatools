@@ -38,7 +38,7 @@ class JobSpec:
     newer_than: float | None = None
 
     UNITS = {"": 1, "K": 10 ** 3, "M": 10 ** 6, "G": 10 ** 9, "T": 10 ** 12}
-    READ = ("shrunk", "copy", "FAILED")
+    READ = ("shrunk", "copy", "FAILED", "LARGER")
     """Statuses that cost an encode (counted as read)."""
 
     # -- parsing ---------------------------------------------------------

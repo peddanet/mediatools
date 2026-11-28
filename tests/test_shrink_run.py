@@ -126,7 +126,7 @@ def videos(tmp_path: Path) -> dict[str, str]:
     Returns:
         Path per file name.
     """
-    return {"small.mp4": make_file(tmp_path / "c/a/small.mp4", b"s" * 10),
+    return {"small.mp4": make_file(tmp_path / "c/a/small.mp4", b"s" * 20),
             "large.mp4": make_file(tmp_path / "c/b/large.mp4", b"l" * 1000),
             "medium.mp4": make_file(tmp_path / "c/a/medium.mp4", b"m" * 100)}
 
@@ -417,7 +417,7 @@ def test_hevc_set_aside_in_plan_and_recorded_after_confirmation(
     assert "large.mp4" not in encoder.calls and shrinker.stats["hevc"] == 1
     assert ShrinkDatabase(str(tmp_path / "c/b")).is_done(paths["large.mp4"])
     assert shrinker.display is not None and shrinker.display.total_files == 2
-    assert shrinker.display.total_bytes == 110
+    assert shrinker.display.total_bytes == 120
 
 
 def test_codec_cache_answers_repeated_plans(tmp_path: Path) -> None:

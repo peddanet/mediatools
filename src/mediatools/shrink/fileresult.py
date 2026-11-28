@@ -11,8 +11,8 @@ class FileResult:
     Attributes:
         path: Absolute path of the video.
         status: ``shrunk``, ``copy`` (review mode), ``HEVC`` (recorded
-            without encoding), ``FAILED`` or ``BROKEN`` (data not decodable,
-            set aside).
+            without encoding), ``FAILED``, ``BROKEN`` (data not decodable,
+            set aside) or ``LARGER`` (output not smaller, original kept).
         source: Size before, in bytes.
         result: Size after, in bytes, or None (failed, HEVC, broken).
         length: Playing time in seconds, or None if unknown.
