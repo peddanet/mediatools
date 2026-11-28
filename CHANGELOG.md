@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.17.3] - 2026-11-28
+
 ### Fixed
 - shrink writes the video with `-fps_mode passthrough` (needs ffmpeg 5.1 or
   newer): every source frame is written once with its own time stamp. For
