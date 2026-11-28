@@ -501,7 +501,7 @@ mediatools status                                             # running? release
 | `--jobs N` | `[shrink] jobs`, else 1 | videos encoded at the same time |
 | `--preset NAME` | `[shrink] preset`, else `medium` | libx265 preset: `faster` encodes quicker at nearly the same quality, `slow` compresses more |
 | `--keep-copies` | off | do not touch originals; keep copies in `newShrinkedFiles/`; record nothing |
-| `--retry-failed` | off | include videos that failed in an earlier run (`FAILED`/`BROKEN`) |
+| `--retry-failed` | off | include videos that failed in an earlier run (`FAILED`/`BROKEN`/`LARGER`) |
 | `--crf N` | 28 | libx265 constant rate factor (lower = better quality, larger) |
 | `--threads N` | CPUs - 1 | decoder threads and size of the x265 thread pool |
 | `--ext LIST` | `mp4` | extensions to process |
@@ -609,8 +609,8 @@ Before anything is encoded, the whole tree is walked once:
    stream is not HEVC, is planned again. This is what happens when an
    original is copied back over its shrunk version, e.g. by a sync from the
    backup disk in the wrong direction; the plan summary reports the
-   number (`recorded as shrunk, but larger again and not HEVC`). A video recorded as failed in an earlier run (`FAILED` or
-   `BROKEN`, table `failures`) is left out while its size is unchanged;
+   number (`recorded as shrunk, but larger again and not HEVC`). A video recorded as failed in an earlier run (`FAILED`,
+   `BROKEN` or `LARGER`, table `failures`) is left out while its size is unchanged;
    the plan summary and the end of the run list it as `FAILED BEFORE`.
    `--retry-failed` includes these videos again; a successful retry
    deletes the failure row.
@@ -721,7 +721,15 @@ them.
    to `TMP.ffmpeg.log`; on failure its last lines are logged and the
    complete file is kept as
    `logs/ffmpeg/<timestamp>_<name>.ffmpeg.log` in the data directory.
-4. **Copy back in place.** `shutil.copyfile` writes into the existing
+4. **Smaller or kept** (since 1.17.4). A validated output that is not
+   smaller than the original (larger or of equal size) does not replace
+   it: the output is deleted, the log says `output not smaller than the
+   original (A MB -> B MB), original kept`, the result table shows status
+   `LARGER` with both sizes, and the video is recorded as `LARGER` in the
+   table `failures`. Later runs leave it out like a failed video
+   (`--retry-failed` includes it). The run's exit code stays 0: nothing
+   failed. Before 1.17.4 such an output replaced the original.
+5. **Copy back in place.** `shutil.copyfile` writes into the existing
    inode. All hard links of the file -- `_flat` entries, deduplication
    links -- therefore show the shrunk content immediately, and no second
    encode happens via another name.
@@ -822,7 +830,7 @@ messages.
 
 Each finished video adds one row to a framed table: row number, time of
 completion, size before and after, ratio, playing time, wall-clock time
-spent, status (`shrunk`, `copy`, `HEVC`, `FAILED`, `BROKEN`) and the path relative to
+spent, status (`shrunk`, `copy`, `HEVC`, `FAILED`, `BROKEN`, `LARGER`) and the path relative to
 the shrink root. The figures have fixed columns; the path takes the rest of
 the width and wraps inside its cell, after a `/` or a space, so a long name
 makes the row taller instead of breaking the frame:
@@ -893,7 +901,7 @@ CREATE TABLE failures (name text NOT NULL PRIMARY KEY, size integer,
   (**regrown**) and not HEVC is encoded again.
 * `path` and `modified` (mtime after shrinking, `YYYY-MM-DD HH:MM:SS`) are
   still written for compatibility and traceability.
-* `failures` holds videos that could not be shrunk (`FAILED`, `BROKEN`)
+* `failures` holds videos that could not be shrunk (`FAILED`, `BROKEN`, `LARGER`)
   with their size, status, cause and time. It is kept apart from `files`,
   so `files` still means "processed" for every tool that reads it; older
   versions ignore the extra table. A row applies only while the file has
@@ -922,6 +930,7 @@ sqlite3 -readonly -header -column ~/Pictures/collection/A/Videos/shrink.db \
 | Ctrl+C a second time, SIGTERM, SIGHUP (terminal of a `--foreground` run closed) | ffmpeg is stopped at once; its partial output is deleted; the original stays untouched |
 | power failure, kill -9 | see the replacement journal below |
 | ffmpeg cannot encode a file, or the output fails validation | logged as `FAILED`, failure row written, ffmpeg messages kept, run continues, exit code 2 |
+| the output is not smaller than the original | output deleted, original kept, logged as `LARGER`, failure row written, run continues, exit code unchanged |
 | ffmpeg makes no progress for 10 min or duplicates most frames | ffmpeg stopped, logged as `FAILED` with the watchdog's reason, failure row written, ffmpeg messages kept, run continues, exit code 2 |
 | video data cannot be decoded (still encrypted, scrambled) | set aside as `BROKEN` before encoding: not encoded, original untouched, failure row written; exit code unchanged |
 | a video failed in an earlier run, size unchanged | left out, listed as `FAILED BEFORE`; `--retry-failed` includes it |

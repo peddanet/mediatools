@@ -5,6 +5,15 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.17.4] - 2026-11-28
+
+### Fixed
+- shrink keeps the original when the encoded output is not smaller (larger
+  or of equal size): the output is deleted, the result table and the log
+  show the status `LARGER` with both sizes, and the video is recorded as
+  `LARGER` in the failures, so later runs leave it out until
+  `--retry-failed`. Before, such an output replaced the original.
+
 ## [1.17.3] - 2026-11-28
 
 ### Fixed

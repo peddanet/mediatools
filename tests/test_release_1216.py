@@ -122,8 +122,8 @@ def test_shrink_run_counts_and_logs_freed_space(tmp_path: Path,
     space = shrinker.state["space"]
     written = sum(len(b"shrunk:" + name.encode())
                   for name in ("small.mp4", "large.mp4", "medium.mp4"))
-    assert (space.run_src, space.run_out) == (1110, written)
-    assert space.overall() == (1110, written)
+    assert (space.run_src, space.run_out) == (1120, written)
+    assert space.overall() == (1120, written)
     messages = [record.getMessage() for record in caplog.records]
     assert any(text.startswith("space session: 0.0 GiB read") for text in messages)
     assert any(text.startswith("space overall: 0.0 GiB read") for text in messages)
