@@ -5,6 +5,18 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-11-29
+
+### Added
+- `mediatools duplicates --link` replaces identical copies (same SHA-256)
+  by hard links to one file per group: the file with most links, then the
+  oldest, stays. The plan is stored in `plans/duplicates_<time>.json` and
+  shown before the question; each name is checked against the plan and
+  replaced atomically (link to a temporary name, then rename). Files with
+  a name outside the tree and groups across file systems are counted and
+  left as they are. `--undo PLAN` restores copies of their own with their
+  old time stamps and permissions. Both refuse while a shrink job runs.
+
 ## [1.18.0] - 2026-11-29
 
 ### Added

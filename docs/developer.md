@@ -300,7 +300,8 @@ loops.
 | `DuplicateFinder` | inventory one entry per inode (hard links are no duplicates); exact duplicates by size, quick hash (size, first and last MiB via `os.pread`), full SHA-256; likely duplicates by shared `NameTokens` and playing time (union-find over pairs); `saving()` = all sizes minus the smallest (since 1.18.0) |
 | `NameTokens` | identifying parts of a file name: recording time stamps, IDs and hash fragments |
 | `HashCache` | `DurationCache` with text values: SHA-256 per path, size and mtime |
-| `DuplicatesCommand` | the read-only command `duplicates`: counts and sizes on the console, every file in `reports/duplicates_<time>.tsv` |
+| `DuplicatesCommand` | the command `duplicates`: counts and sizes on the console, every file in `reports/duplicates_<time>.tsv`; `--link` and `--undo PLAN` via `DuplicateLinker`, refused while a shrink job runs |
+| `DuplicateLinker` | keeper per exact group (most links, oldest, shortest path), plan as JSON, checked replacement by `os.link` to a temporary name and `os.replace`, undo by copy with the old mode and mtime (since 1.19.0) |
 
 Commands defined in their own class (`DatabaseCommand`, `DuplicatesCommand`) register a `handler`
 with `set_defaults`; `Cli.run` calls it with the directory check, so `Cli` needs no wrapper method.

@@ -24,7 +24,7 @@ mediatools snapshot  versioned backups with rsnapshot on a removable disk
 mediatools config    one local file for paths and names (kept outside the repo)
 mediatools rename-db rename shrink databases: rename-db OLD NEW [PATH]
 mediatools db-check  find (--fix: repair) shrink databases shared by directories
-mediatools duplicates report identical files and likely copies (changes nothing)
+mediatools duplicates report identical files and likely copies; --link: hard links
 mediatools where     where configuration, logs, state and data are kept
 ```
 
@@ -89,7 +89,7 @@ mediatools snapshot  versioned backups with rsnapshot on a removable disk
 mediatools config    one local file for paths and names (kept outside the repo)
 mediatools rename-db rename shrink databases: rename-db OLD NEW [PATH]
 mediatools db-check  find (--fix: repair) shrink databases shared by directories
-mediatools duplicates report identical files and likely copies (changes nothing)
+mediatools duplicates report identical files and likely copies; --link: hard links
 mediatools where     where configuration, logs, state and data are kept
 ```
 
