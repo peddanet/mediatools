@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.17.5] - 2026-11-29
+
 ### Fixed
 - Every directory gets a shrink database of its own again. A database file
   that several directories share (one file with several hard links, e.g.
