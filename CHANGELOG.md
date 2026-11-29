@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-11-29
+
 ### Added
 - `mediatools duplicates [PATH]` reports videos stored more than once and
   changes nothing: identical files (size, quick hash, full SHA-256, cached)
