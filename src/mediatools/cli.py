@@ -28,6 +28,7 @@ from mediatools.core.runlog import RunLog
 from mediatools.core.selfrestart import SelfRestart
 from mediatools.core.versioninfo import VersionInfo
 from mediatools.core.progressbase import ProgressBase
+from mediatools.dupes import DuplicatesCommand
 from mediatools.flatten import FlatPlan, Flattener
 from mediatools.gui.desktopentry import DesktopEntry
 from mediatools.gui.launcher import GuiLauncher
@@ -234,12 +235,13 @@ class Cli:
 
     @staticmethod
     def _add_admin_parsers(sub) -> None:
-        """Define the subcommands rename-db, db-check, config and snapshot.
+        """Define the subcommands rename-db, db-check, duplicates, config and snapshot.
 
         Args:
             sub: Sub-parser collection of the main parser.
         """
         DatabaseCommand.add_parser(sub)
+        DuplicatesCommand.add_parser(sub)
 
         cmd = sub.add_parser("config", help="show, create or locate the configuration file")
         group = cmd.add_mutually_exclusive_group()
@@ -334,6 +336,8 @@ class Cli:
         if not args.command:
             self.parser.print_help()
             return 1
+        if getattr(args, "handler", None):           # commands defined in their own class
+            return args.handler(self._dir, args)
         name = args.command.replace("-", "_")
         return (getattr(self, "cmd_" + name, None) or getattr(self, "_cmd_" + name))(args)
 
@@ -808,28 +812,6 @@ class Cli:
         if code == 0 and args.target is None:
             TargetPicker(prompt).remember(args.source, picked)
         return code
-
-    def _cmd_rename_db(self, args: argparse.Namespace) -> int:
-        """Run ``mediatools rename-db`` (see :class:`DatabaseCommand`).
-
-        Args:
-            args: Parsed arguments.
-
-        Returns:
-            Exit code of :meth:`DatabaseCommand.rename`.
-        """
-        return DatabaseCommand(self._dir).rename(args)
-
-    def _cmd_db_check(self, args: argparse.Namespace) -> int:
-        """Run ``mediatools db-check`` (see :class:`DatabaseCommand`).
-
-        Args:
-            args: Parsed arguments.
-
-        Returns:
-            Exit code of :meth:`DatabaseCommand.check`.
-        """
-        return DatabaseCommand(self._dir).check(args)
 
     @staticmethod
     def cmd_config(args: argparse.Namespace) -> int:

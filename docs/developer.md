@@ -291,6 +291,20 @@ loops.
 | `TargetReport` | target-only files, duplicate detection by hash |
 | `Syncer` | checks, dry run, confirmation, transfer, report |
 
+## Package `dupes`
+
+![dupes](img/uml_dupes.png){width=95%}
+
+| Class | Responsibility |
+|---|---|
+| `DuplicateFinder` | inventory one entry per inode (hard links are no duplicates); exact duplicates by size, quick hash (size, first and last MiB via `os.pread`), full SHA-256; likely duplicates by shared `NameTokens` and playing time (union-find over pairs); `saving()` = all sizes minus the smallest (since 1.18.0) |
+| `NameTokens` | identifying parts of a file name: recording time stamps, IDs and hash fragments |
+| `HashCache` | `DurationCache` with text values: SHA-256 per path, size and mtime |
+| `DuplicatesCommand` | the read-only command `duplicates`: counts and sizes on the console, every file in `reports/duplicates_<time>.tsv` |
+
+Commands defined in their own class (`DatabaseCommand`, `DuplicatesCommand`) register a `handler`
+with `set_defaults`; `Cli.run` calls it with the directory check, so `Cli` needs no wrapper method.
+
 ## Package `snapshot`
 
 ![snapshot](img/uml_snapshot.png){width=95% height=19cm}

@@ -65,7 +65,7 @@ Args:
 ~~~text
 _add_admin_parsers(sub) -> None
 
-Define the subcommands rename-db, db-check, config and snapshot.
+Define the subcommands rename-db, db-check, duplicates, config and snapshot.
 
 Args:
     sub: Sub-parser collection of the main parser.
@@ -448,34 +448,6 @@ Args:
 
 Returns:
     Exit code of :meth:`Syncer.run`; 1 if no target was chosen.
-~~~
-
-**`_cmd_rename_db`**
-
-~~~text
-_cmd_rename_db(self, args: argparse.Namespace) -> int
-
-Run ``mediatools rename-db`` (see :class:`DatabaseCommand`).
-
-Args:
-    args: Parsed arguments.
-
-Returns:
-    Exit code of :meth:`DatabaseCommand.rename`.
-~~~
-
-**`_cmd_db_check`**
-
-~~~text
-_cmd_db_check(self, args: argparse.Namespace) -> int
-
-Run ``mediatools db-check`` (see :class:`DatabaseCommand`).
-
-Args:
-    args: Parsed arguments.
-
-Returns:
-    Exit code of :meth:`DatabaseCommand.check`.
 ~~~
 
 **`cmd_config`**
@@ -8149,6 +8121,358 @@ Args:
 
 Returns:
     Speed as a multiple of real time.
+~~~
+
+## `mediatools.dupes`
+
+### `DuplicatesCommand` (`mediatools.dupes.command`) {.unnumbered}
+
+~~~text
+Runs ``mediatools duplicates``: report exact and likely duplicates.
+
+Nothing is changed. The console shows counts and sizes only; the report
+``<state>/reports/duplicates_<time>.tsv`` lists every file of every
+group (stage, group, size, playing time, hard links, digest, path) for
+the review.
+
+Attributes:
+    directory: Validates a directory argument and returns it absolute.
+    config: Configuration (collection root).
+    data: Data directories (caches, reports).
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    directory: Callable[[str], str],
+    config: Config | None = None,
+    data: DataDir | None = None,
+)
+
+Store the helpers.
+
+Args:
+    directory: Validates a directory argument (raises on error).
+    config: Configuration; read from the default place if None.
+    data: Data directories; the default ones if None.
+~~~
+
+**`add_parser`**
+
+~~~text
+add_parser(sub: argparse._SubParsersAction) -> None
+
+Define the subcommand ``duplicates``.
+
+Args:
+    sub: Sub-parser collection of the main parser.
+~~~
+
+**`run`**
+
+~~~text
+run(self, args: argparse.Namespace) -> int
+
+Run the command.
+
+Args:
+    args: Parsed arguments (``path``, ``min_size``, ``exact_only``).
+
+Returns:
+    0.
+~~~
+
+**`summary`**
+
+~~~text
+summary(self, log: logging.Logger, title: str, groups: list[list[Entry]]) -> None
+
+Log counts and the largest groups (sizes only, no names).
+
+Args:
+    log: Logger.
+    title: Heading.
+    groups: Groups, largest saving first.
+~~~
+
+**`write`**
+
+~~~text
+write(self, exact: list[list[Entry]], likely: list[list[Entry]]) -> str
+
+Write the report.
+
+Args:
+    exact: Exact groups.
+    likely: Likely groups.
+
+Returns:
+    Path of the report.
+~~~
+
+### `DuplicateFinder` (`mediatools.dupes.finder`) {.unnumbered}
+
+~~~text
+Finds videos stored more than once - reads only, changes nothing.
+
+Every video is looked at once per file (inode): names of one hard-linked
+file are not duplicates, they already share their data.
+
+* **Exact duplicates**: different files with identical content. Found
+  by size, then a quick SHA-256 over size, first and last MiB, then the
+  SHA-256 of the whole file (cached by path, size and mtime).
+* **Likely duplicates**: different content, but a shared identifying
+  part of the name (:class:`NameTokens`: ID, hash fragment, recording
+  time stamp) and the same playing time (difference at most
+  :attr:`DURATION_SECONDS` or :attr:`DURATION_SHARE` of the longer one).
+  Typical case: one copy was renamed with a prefix, or one was shrunk.
+  Tokens shared by more than :attr:`MAX_TOKEN_FILES` files are too
+  common to mean anything and are ignored.
+
+Attributes:
+    root: Directory searched.
+    log: Logger for progress.
+    probe: Reads playing times.
+    hashes: Digest cache.
+    durations: Playing time cache.
+    min_size: Smaller files are left out (bytes).
+    hashed: Bytes hashed in full during this run.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    root: str,
+    log: logging.Logger,
+    probe: MediaProbe | None = None,
+    hashes: HashCache | None = None,
+    durations: DurationCache | None = None,
+    min_size: int = 0,
+)
+
+Store the settings.
+
+Args:
+    root: Directory to search.
+    log: Logger for progress.
+    probe: Reads playing times; a default one if None.
+    hashes: Digest cache, or None for no caching.
+    durations: Playing time cache, or None for no caching.
+    min_size: Leave out files smaller than this (bytes).
+~~~
+
+**`scan`**
+
+~~~text
+scan(self) -> list[Entry]
+
+List the videos of the tree, one entry per file (inode).
+
+Returns:
+    Entries with ``path`` (first name found), ``names`` (all names
+    in the tree), ``size``, ``links`` (hard links in total, also
+    outside the tree), ``stat``.
+~~~
+
+**`quick_hash`**
+
+~~~text
+quick_hash(self, path: str, size: int) -> str
+
+Hash size, first MiB and last MiB of a file.
+
+Args:
+    path: File.
+    size: Its size.
+
+Returns:
+    SHA-256 hex digest.
+~~~
+
+**`full_hash`**
+
+~~~text
+full_hash(self, entry: Entry) -> str
+
+Hash a whole file (cached).
+
+Args:
+    entry: Inventory entry.
+
+Returns:
+    SHA-256 hex digest.
+~~~
+
+**`exact`**
+
+~~~text
+exact(self, entries: list[Entry]) -> list[list[Entry]]
+
+Group files with identical content.
+
+Args:
+    entries: Inventory from :meth:`scan`.
+
+Returns:
+    Groups of at least two files, largest saving first; each entry
+    gets ``digest``.
+~~~
+
+**`duration`**
+
+~~~text
+duration(self, entry: Entry) -> float | None
+
+Return the playing time of a file (cached).
+
+Args:
+    entry: Inventory entry.
+
+Returns:
+    Seconds, or None if unknown.
+~~~
+
+**`same_length`**
+
+~~~text
+same_length(self, first: Entry, second: Entry) -> bool
+
+Tell whether two files have the same playing time.
+
+Args:
+    first: Inventory entry.
+    second: Inventory entry.
+
+Returns:
+    True if both are known and differ by at most the tolerance.
+~~~
+
+**`likely`**
+
+~~~text
+likely(self, entries: list[Entry], exact: list[list[Entry]]) -> list[list[Entry]]
+
+Group files with a shared name token and the same playing time.
+
+Args:
+    entries: Inventory from :meth:`scan`.
+    exact: Exact groups (pairs within one of them are left out).
+
+Returns:
+    Groups of at least two files, largest saving first.
+~~~
+
+**`saving`**
+
+~~~text
+saving(group: list[Entry]) -> int
+
+Return the bytes freed if only the smallest file of a group stayed.
+
+Args:
+    group: Files of one group.
+
+Returns:
+    Sum of all sizes minus the smallest.
+~~~
+
+**`_progress`**
+
+~~~text
+_progress(self, text: str) -> None
+
+Log a progress line at most every :attr:`PROGRESS_SECONDS`.
+
+Args:
+    text: What has been done so far.
+~~~
+
+### `HashCache` (`mediatools.dupes.hashcache`) {.unnumbered}
+
+~~~text
+Remembers full-file SHA-256 digests, invalidated by size and mtime.
+
+Same file format and merge-on-save behaviour as :class:`DurationCache`
+(``path<TAB>size<TAB>mtime_ns<TAB>digest``); the value is kept as text.
+~~~
+
+**`parse`**
+
+~~~text
+parse(text: str) -> Any
+
+Keep a stored digest as text.
+
+Args:
+    text: Value column of the TSV file.
+
+Returns:
+    The digest, or None for an empty value.
+~~~
+
+**`format`**
+
+~~~text
+format(value: Any) -> str
+
+Write a digest.
+
+Args:
+    value: Digest or None.
+
+Returns:
+    The digest, or an empty string.
+~~~
+
+### `NameTokens` (`mediatools.dupes.nametokens`) {.unnumbered}
+
+~~~text
+Extracts the parts of a file name that identify one recording.
+
+Two files sharing such a part are *likely* the same video, even when one
+carries an added prefix or was re-encoded. A token is
+
+* a recording time stamp ``YYYYMMDD`` + ``HHMMSS`` (with or without a
+  separator), stored as 14 digits, or
+* a run of at least :attr:`MIN_LENGTH` letters and digits that contains
+  at least :attr:`MIN_DIGITS` digits and is neither a bare date
+  (``YYYYMMDD``) nor a word followed by a year (``party2023``) -
+  typical IDs and hash fragments; purely numeric runs need 10 digits.
+
+Words without digits ("video", "final") and short numbers never count.
+~~~
+
+**`of`**
+
+~~~text
+of(cls, path: str) -> frozenset[str]
+
+Return the identifying tokens of a file name.
+
+Args:
+    path: File path or name.
+
+Returns:
+    Tokens (time stamps as 14 digits, others lower-case).
+~~~
+
+**`identifies`**
+
+~~~text
+identifies(cls, word: str) -> bool
+
+Tell whether one word of a name identifies a recording.
+
+Args:
+    word: Run of letters and digits.
+
+Returns:
+    True for IDs and hash fragments (see the class description);
+    purely numeric words need at least 10 digits.
 ~~~
 
 ## `mediatools.triage`
