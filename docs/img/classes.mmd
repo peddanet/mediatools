@@ -18,6 +18,8 @@ classDiagram
   class ProgressReport { +run() int }
   class DatabaseRenamer { +plan() +apply(plan) }
   class DatabaseCommand { +rename(args) +check(args) }
+  class DuplicatesCommand { +run(args) }
+  class DuplicateFinder { +scan() +exact(e) +likely(e,x) }
   class Triage { +run() +review(batch) }
   class CandidateFinder { +__iter__() }
   class PlayerSession { +open(paths) +classify() +close_all() }
@@ -90,6 +92,8 @@ classDiagram
   Cli --> TargetPicker
   Cli --> Config
   Cli --> DatabaseCommand
+  Cli --> DuplicatesCommand
+  DuplicatesCommand --> DuplicateFinder
   DatabaseCommand --> DatabaseRenamer
   DatabaseCommand --> ShrinkDatabase
   Cli --> Snapshotter
