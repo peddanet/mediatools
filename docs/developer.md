@@ -198,8 +198,9 @@ directory, configuration -- lives in `core`.
 
 | Class | Responsibility |
 |---|---|
-| `ShrinkDatabase` | database per directory (name configurable), matching by file name, schema migration, UPSERT |
+| `ShrinkDatabase` | database per directory (name configurable), matching by file name, schema migration, UPSERT; `own()` gives a directory a file of its own when the file is shared (hard links) or holds rows of other directories (since 1.17.5) |
 | `DatabaseRenamer` | one-time renaming of databases and their backups, never overwrites |
+| `DatabaseCommand` | the commands `rename-db` and `db-check` (moved out of `Cli` in 1.17.5); `db-check` counts shared database files and rows of other directories, `--fix` calls `ShrinkDatabase.own()` per directory |
 | `HevcEncoder` | ffmpeg in its own process group, progress, abort, validation of exit code, size (at least 2 % of the input), stream, duration and full decode of the output (`DecodeCheck.verify`); message file kept on failure |
 | `ShrinkPotential`, `PotentialGroup` | estimate of the remaining potential by level, playing time and bit rate; output share per bit-rate class from the ledger (since 1.9.0, levels since 1.11.0) |
 | `HevcEncoder` stream handling | `-map 0 -c copy -c:V libx265`: only video streams that are not cover pictures are re-encoded; `lost_streams()` compares `MediaProbe.stream_counts()` of input and output (since 1.12.0; `RepairEncoder.KEEP_STREAMS = False`) |

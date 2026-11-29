@@ -32,7 +32,7 @@ from mediatools.flatten import FlatPlan, Flattener
 from mediatools.gui.desktopentry import DesktopEntry
 from mediatools.gui.launcher import GuiLauncher
 from mediatools.gui.shrinkmonitor import ShrinkMonitor
-from mediatools.shrink import (DatabaseRenamer, HevcEncoder, ProgressReport, Shrinker,
+from mediatools.shrink import (HevcEncoder, ProgressReport, Shrinker,
                                ShrinkOptions)
 from mediatools.shrink.jobchooser import JobChooser
 from mediatools.shrink.jobregistry import JobRegistry
@@ -40,6 +40,7 @@ from mediatools.shrink.jobspec import JobSpec
 from mediatools.shrink.ledger import Ledger
 from mediatools.shrink.resulttable import ResultTable
 from mediatools.shrink.savingslog import SavingsLog
+from mediatools.shrink.dbcommand import DatabaseCommand
 from mediatools.shrink.estimatecommand import EstimateCommand
 from mediatools.shrink.queuecommand import QueueCommand
 from mediatools.shrink.shrinkqueue import ShrinkQueue
@@ -233,17 +234,12 @@ class Cli:
 
     @staticmethod
     def _add_admin_parsers(sub) -> None:
-        """Define the subcommands rename-db, config and snapshot.
+        """Define the subcommands rename-db, db-check, config and snapshot.
 
         Args:
             sub: Sub-parser collection of the main parser.
         """
-        cmd = sub.add_parser("rename-db", help="rename shrink databases OLD -> NEW "
-                                               "(NEW is stored as [shrink] db_name)")
-        cmd.add_argument("old", help="current database file name")
-        cmd.add_argument("new", help="new database file name")
-        cmd.add_argument("path", nargs="?", help="directory (default: [collection] root)")
-        cmd.add_argument("--dry-run", action="store_true", help="only list what would change")
+        DatabaseCommand.add_parser(sub)
 
         cmd = sub.add_parser("config", help="show, create or locate the configuration file")
         group = cmd.add_mutually_exclusive_group()
@@ -813,34 +809,27 @@ class Cli:
             TargetPicker(prompt).remember(args.source, picked)
         return code
 
-    def cmd_rename_db(self, args: argparse.Namespace) -> int:
-        """Run ``mediatools rename-db``.
+    def _cmd_rename_db(self, args: argparse.Namespace) -> int:
+        """Run ``mediatools rename-db`` (see :class:`DatabaseCommand`).
 
         Args:
             args: Parsed arguments.
 
         Returns:
-            0 on success or dry run, 1 if a file could not be renamed.
+            Exit code of :meth:`DatabaseCommand.rename`.
         """
-        config = Config()
-        root = self._dir(config.require_path("collection", "root", args.path))
-        run = RunLog("rename-db")
-        renamer = DatabaseRenamer(root, args.old, args.new, run.logger)
-        plan = renamer.plan()
-        conflicts = [src for src, _dst, status in plan if status == "conflict"]
-        run.logger.info("%i file(s) %r -> %r below %s, %i conflict(s)",
-                        len(plan) - len(conflicts), args.old, renamer.new, root, len(conflicts))
-        for path in conflicts[:10]:
-            run.logger.warning("    target name exists, left alone: %s", path)
-        if args.dry_run:
-            run.logger.info("dry run - nothing renamed, configuration unchanged")
-            return 0
-        counts = renamer.apply(plan)
-        run.logger.info("done: %s", counts)
-        if args.new != config.db_name():
-            config.set_value("shrink", "db_name", args.new)
-            run.logger.info("[shrink] db_name = %s stored in %s", args.new, config.path)
-        return 1 if counts["error"] else 0
+        return DatabaseCommand(self._dir).rename(args)
+
+    def _cmd_db_check(self, args: argparse.Namespace) -> int:
+        """Run ``mediatools db-check`` (see :class:`DatabaseCommand`).
+
+        Args:
+            args: Parsed arguments.
+
+        Returns:
+            Exit code of :meth:`DatabaseCommand.check`.
+        """
+        return DatabaseCommand(self._dir).check(args)
 
     @staticmethod
     def cmd_config(args: argparse.Namespace) -> int:

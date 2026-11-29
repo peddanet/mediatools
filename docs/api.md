@@ -65,7 +65,7 @@ Args:
 ~~~text
 _add_admin_parsers(sub) -> None
 
-Define the subcommands rename-db, config and snapshot.
+Define the subcommands rename-db, db-check, config and snapshot.
 
 Args:
     sub: Sub-parser collection of the main parser.
@@ -450,18 +450,32 @@ Returns:
     Exit code of :meth:`Syncer.run`; 1 if no target was chosen.
 ~~~
 
-**`cmd_rename_db`**
+**`_cmd_rename_db`**
 
 ~~~text
-cmd_rename_db(self, args: argparse.Namespace) -> int
+_cmd_rename_db(self, args: argparse.Namespace) -> int
 
-Run ``mediatools rename-db``.
+Run ``mediatools rename-db`` (see :class:`DatabaseCommand`).
 
 Args:
     args: Parsed arguments.
 
 Returns:
-    0 on success or dry run, 1 if a file could not be renamed.
+    Exit code of :meth:`DatabaseCommand.rename`.
+~~~
+
+**`_cmd_db_check`**
+
+~~~text
+_cmd_db_check(self, args: argparse.Namespace) -> int
+
+Run ``mediatools db-check`` (see :class:`DatabaseCommand`).
+
+Args:
+    args: Parsed arguments.
+
+Returns:
+    Exit code of :meth:`DatabaseCommand.check`.
 ~~~
 
 **`cmd_config`**
@@ -2923,6 +2937,16 @@ The file name is configurable (``[shrink] db_name``, default
 another name. Databases with an early schema (no PRIMARY KEY) are backed
 up and migrated on first use.
 
+**One file per directory.** Because rows are matched by file name, a
+database file that several directories share (hard links, e.g. made by
+a deduplication tool, or a copied file) mixes their rows: a file counts
+as shrunk or failed because a file of the same name in *another*
+directory was. :meth:`own` repairs that: a shared file is replaced, for
+this directory only, by a new file with the rows of this directory, and
+rows of other directories are removed. The table ``meta`` remembers the
+directory a file belongs to, so the check costs one ``stat`` and one
+query afterwards.
+
 Videos that could not be shrunk are kept apart in a second table, so
 ``files`` keeps its meaning ("processed") for every tool that reads it.
 A failure counts only while the file has the recorded size; a changed
@@ -2934,6 +2958,7 @@ Schema::
                         size integer, modified text)
     CREATE TABLE failures (name text NOT NULL PRIMARY KEY, size integer,
                            status text, reason text, at text)
+    CREATE TABLE meta (key text NOT NULL PRIMARY KEY, value text)
 
 Attributes:
     name: File name of the database.
@@ -3000,6 +3025,8 @@ Returns:
 ensure(self) -> None
 
 Create the database or migrate an old schema; add the failures table.
+
+A new database also gets ``meta`` with its directory.
 ~~~
 
 **`_ensure_files`**
@@ -3143,6 +3170,113 @@ Args:
     file_path: Absolute path of the video.
 ~~~
 
+**`directory`**
+
+~~~text
+directory(self) -> str
+
+Return the directory this database belongs to.
+
+Returns:
+    Absolute directory of the database file.
+~~~
+
+**`links`**
+
+~~~text
+links(self) -> int
+
+Return the number of hard links of the database file.
+
+Returns:
+    ``st_nlink``; 0 if the file does not exist.
+~~~
+
+**`owner`**
+
+~~~text
+owner(self) -> str | None
+
+Return the directory stored in the table ``meta``.
+
+Returns:
+    The stored directory, or None (no file, no table or no entry).
+~~~
+
+**`foreign`**
+
+~~~text
+foreign(self, keys: dict[str, tuple[int, int] | None] | None = None) -> dict[str, list]
+
+Find rows that belong to other directories (reads only).
+
+A ``files`` row is foreign when its stored path lies in another
+directory that exists (a row whose directory no longer exists is
+kept: the collection may have been moved). A ``failures`` row is
+foreign when no file of that name exists in this directory.
+
+Args:
+    keys: Cache of ``(st_dev, st_ino)`` per directory path, shared
+        between calls to save ``stat`` calls; a new one if None.
+
+Returns:
+    ``files`` (foreign stored paths), ``failures`` (foreign names),
+    ``hidden`` (names of files in this directory that counted as
+    shrunk only because of a foreign row).
+~~~
+
+**`_dir_key`**
+
+~~~text
+_dir_key(path: str, keys: dict[str, tuple[int, int] | None]) -> tuple[int, int] | None
+
+Return ``(st_dev, st_ino)`` of a directory (cached).
+
+Args:
+    path: Directory path.
+    keys: Cache.
+
+Returns:
+    The identity, or None if the directory does not exist.
+~~~
+
+**`own`**
+
+~~~text
+own(self, keys: dict[str, tuple[int, int] | None] | None = None) -> dict | None
+
+Give this directory a database file of its own, without foreign rows.
+
+Nothing happens if the file does not exist, or if it has a single
+hard link and ``meta`` already names this directory. A file with
+several hard links is not changed: a new file with the rows of this
+directory replaces this directory's name only (the other
+directories keep the old file until they are repaired themselves).
+A single file is cleaned in place. Both cases are logged.
+
+Args:
+    keys: Directory identity cache, see :meth:`foreign`.
+
+Returns:
+    None if nothing had to be done, otherwise ``links`` (hard links
+    before), ``files``, ``failures`` and ``hidden`` (counts).
+~~~
+
+**`_rebuild`**
+
+~~~text
+_rebuild(self, foreign_files: set[str], foreign_failures: set[str]) -> None
+
+Replace this directory's name of a shared file by a new file.
+
+The new file is written next to the old one and renamed over this
+directory's name; the other hard links keep the old file.
+
+Args:
+    foreign_files: Stored paths to leave out.
+    foreign_failures: Failure names to leave out.
+~~~
+
 **`rows`**
 
 ~~~text
@@ -3152,6 +3286,105 @@ Return all rows (for reports and tests).
 
 Returns:
     List of ``(path, size, modified)``; empty if no database exists.
+~~~
+
+### `DatabaseCommand` (`mediatools.shrink.dbcommand`) {.unnumbered}
+
+~~~text
+Runs ``mediatools rename-db`` and ``mediatools db-check``.
+
+``db-check`` finds shrink databases that several directories share (one
+file with several hard links) and rows that belong to other
+directories; with ``--fix`` it gives every directory a database file of
+its own (see :meth:`ShrinkDatabase.own`). Videos are never touched.
+
+Attributes:
+    directory: Validates a directory argument and returns it absolute.
+    config: Configuration (collection root, database name).
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, directory: Callable[[str], str], config: Config | None = None)
+
+Store the helpers.
+
+Args:
+    directory: Validates a directory argument (raises on error).
+    config: Configuration; read from the default place if None.
+~~~
+
+**`add_parser`**
+
+~~~text
+add_parser(sub: argparse._SubParsersAction) -> None
+
+Define the subcommands ``rename-db`` and ``db-check``.
+
+Args:
+    sub: Sub-parser collection of the main parser.
+~~~
+
+**`rename`**
+
+~~~text
+rename(self, args: argparse.Namespace) -> int
+
+Run ``mediatools rename-db``.
+
+Args:
+    args: Parsed arguments.
+
+Returns:
+    0 on success or dry run, 1 if a file could not be renamed.
+~~~
+
+**`check`**
+
+~~~text
+check(self, args: argparse.Namespace) -> int
+
+Run ``mediatools db-check``.
+
+Args:
+    args: Parsed arguments (``path``, ``fix``).
+
+Returns:
+    0; 1 if problems were found and not fixed.
+~~~
+
+**`find`**
+
+~~~text
+find(root: str, name: str) -> list[str]
+
+List the directories below a root that hold a database.
+
+Args:
+    root: Start directory.
+    name: Database file name.
+
+Returns:
+    Directories in walk order.
+~~~
+
+**`inspect`**
+
+~~~text
+inspect(self, directories: list[str], log: logging.Logger, fix: bool) -> dict
+
+Check (and with ``fix`` repair) the database of each directory.
+
+Args:
+    directories: Directories with a database.
+    log: Logger.
+    fix: Repair, not only report.
+
+Returns:
+    Counters ``affected``, ``files``, ``failures``, ``hidden``,
+    ``repaired`` and ``groups`` (``(st_dev, st_ino)`` of shared files
+    -> number of directories found sharing it).
 ~~~
 
 ### `DatabaseRenamer` (`mediatools.shrink.dbrenamer`) {.unnumbered}
@@ -6490,6 +6723,10 @@ database(self, dirpath: str) -> ShrinkDatabase
 
 Return the (cached) database of a directory.
 
+On first use in a run the database is made the directory's own file
+(see :meth:`ShrinkDatabase.own`), so rows of other directories that
+share the file cannot hide or skip videos here.
+
 Args:
     dirpath: Directory.
 
@@ -7356,6 +7593,8 @@ Attributes:
         encoder).
     mtimes: Modification times of the videos being encoded, taken
         before the replacement (for the ledger).
+    dir_keys: ``(st_dev, st_ino)`` per directory path, shared by the
+        database checks of one run (see :meth:`ShrinkDatabase.own`).
 ~~~
 
 ### `RunningEncode` (`mediatools.shrink.slottable`) {.unnumbered}

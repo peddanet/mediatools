@@ -5,6 +5,25 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.17.5] - 2026-11-29
+
+### Fixed
+- Every directory gets a shrink database of its own again. A database file
+  that several directories share (one file with several hard links, e.g.
+  made by a deduplication tool) mixed their rows; because rows are matched
+  by file name, a video was skipped as already shrunk, failed or not
+  smaller when a video of the same name in another directory was, and
+  failure counts over all databases were inflated (one row appeared once
+  per sharing directory). A shrink run now repairs each database it uses:
+  a shared file is replaced, for this directory only, by a new file with
+  its own rows; rows of other directories are removed; the new table
+  `meta` remembers the directory. Videos are not touched.
+
+### Added
+- `mediatools db-check [PATH]` reports shared database files, rows of other
+  directories and the videos they hid; `--fix` repairs the whole tree.
+  `rename-db` and `db-check` live in the new class `DatabaseCommand`.
+
 ## [1.17.4] - 2026-11-28
 
 ### Fixed
