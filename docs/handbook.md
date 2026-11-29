@@ -84,6 +84,7 @@ a test folder, back up, then work (section "First steps").
 | `snapshot` | versioned backups with rsnapshot | snapshot root on the backup disk |
 | `config` | show or create the configuration file | data directory only |
 | `rename-db` | rename shrink databases to the configured name | database files only |
+| `db-check` | find shrink databases shared by several directories and rows of other directories; `--fix` repairs | database files only (with `--fix`) |
 | `savings` | freed space per session or per day, from the shrink logs | nothing |
 | `gui` | window with a tab per task; runs the commands above | `state/gui.json`, optional menu entry |
 
@@ -339,7 +340,7 @@ mediatools config               # print the effective values incl. defaults
 |---|---|---|
 | `[collection] root` | -- | every command called without a path |
 | `[sync] source` | `[collection] root` | `sync` called without a source |
-| `[shrink] db_name` | `shrink.db` | shrink, progress, rename-db |
+| `[shrink] db_name` | `shrink.db` | shrink, progress, rename-db, db-check |
 | `[flatten] abbreviations` | `Videos=V, Images=I, Audios=U` | flatten, naming level 1 |
 | `[snapshot] source`, `disk` | -- | snapshot (required) |
 | `[snapshot] root` | `rsnapshot` | directory on the disk |
@@ -386,6 +387,37 @@ stored as `[shrink] db_name` (comments in the file are kept), so `shrink` and
 and may also follow the options. Renaming within a directory keeps the inode; content and
 time stamps are unchanged. A directory that already contains the new name
 is reported as a conflict and left alone -- nothing is overwritten.
+
+## Shared databases (db-check)
+
+Every directory has a database file of its own. If several directories
+share **one** file - one file with several hard links, typically made by
+a deduplication tool that replaces identical files by hard links (new,
+almost empty databases are identical), or a database copied into another
+folder - their rows mix. Because rows are matched by file name, a video
+then counts as shrunk, failed or not smaller because a video of the same
+name in *another* directory was; it is skipped and never shrunk. Counts of
+failures over all databases are inflated, because every row appears once
+per sharing directory. Videos are not affected: a hard-linked video is
+shrunk once, in place, and all its names see the result.
+
+Since 1.17.5 a shrink run repairs the database of every directory it
+visits (see "Database"). `db-check` checks or repairs a whole tree at once:
+
+~~~bash
+mediatools db-check PATH            # report only, changes nothing; exit code 1 if something is to repair
+mediatools db-check --fix PATH      # give every directory its own file, remove rows of other directories
+~~~
+
+The report counts the database files that several directories share (with
+the number of directories each), the databases holding rows of other
+directories, those rows (`done` and failure rows), and the videos that
+counted as shrunk only because of another directory - the next shrink run
+plans them. `--fix` writes a new file for every directory of a shared
+file (a few KB each, the videos are not touched) and logs each repair as a
+warning. Stop a running shrink first (*Stop after current file*), so that
+no other process writes a database during the repair. `PATH` defaults to
+`[collection] root`.
 
 # Architecture
 
@@ -888,6 +920,7 @@ CREATE TABLE files (path text NOT NULL PRIMARY KEY,
                     size integer, modified text);
 CREATE TABLE failures (name text NOT NULL PRIMARY KEY, size integer,
                        status text, reason text, at text);
+CREATE TABLE meta (key text NOT NULL PRIMARY KEY, value text);   -- since 1.17.5
 ~~~
 
 * One database per directory with videos; file name `[shrink] db_name`
@@ -909,6 +942,19 @@ CREATE TABLE failures (name text NOT NULL PRIMARY KEY, size integer,
 * Databases of the first script generation (no `PRIMARY KEY`) are backed up
   next to the original (suffix `.bak_` plus timestamp) and migrated in one
   transaction.
+* **One file per directory** (since 1.17.5). `meta` holds the directory the
+  file belongs to (`key = 'directory'`). When a shrink run first uses a
+  database whose file has more than one hard link, or whose `meta` names
+  another directory or none, it repairs it: a shared file is left to the
+  other directories, and this directory gets a new file with its own rows
+  (written next to it and renamed over this directory's name); a single
+  file is cleaned in place. Rows of other directories are those `files`
+  rows whose stored path lies in another directory that **exists** (a row
+  whose directory no longer exists is kept - the collection may have been
+  moved) and those `failures` rows without a file of that name here. Each
+  repair is logged as a warning with the numbers. Afterwards the check
+  costs one `stat` and one query. Review mode (`--keep-copies`) changes no
+  database; `mediatools db-check` repairs a whole tree.
 
 Inspection (normal user, read-only):
 
@@ -1927,7 +1973,7 @@ reload). Command line and window therefore always behave the same.
 |---|---|
 | shrink | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. *Add*/*Change* open the job dialog: all jobs so far and the shrink form |
 | savings | freed space per session or per day, newest first, and the total |
-| update, progress, triage, flatten, sync, rename-db, snapshot | form with every option, command line, *Run*, *Preview*, output pane |
+| update, progress, triage, flatten, sync, rename-db, db-check, snapshot | form with every option, command line, *Run*, *Preview*, output pane |
 | config | editor of `mediatools.ini` (checked before saving) and the effective values |
 | files | `logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten |
 

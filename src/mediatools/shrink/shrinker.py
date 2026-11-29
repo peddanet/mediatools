@@ -156,7 +156,8 @@ class Shrinker:
                                    "restart": None,
                                    "space": SpaceTally(), "base": ProgressBase(),
                                    "ledger": None, "registry": None, "job": None,
-                                   "session": "", "encoders": [], "mtimes": {}}
+                                   "session": "", "encoders": [], "mtimes": {},
+                                   "dir_keys": {}}
         self.control: RunControl | None = None
         self.databases: dict[str, ShrinkDatabase] = {}
         self.flags = {"stop": False, "abort": False, "restart": False, "declined": False}
@@ -205,6 +206,10 @@ class Shrinker:
     def database(self, dirpath: str) -> ShrinkDatabase:
         """Return the (cached) database of a directory.
 
+        On first use in a run the database is made the directory's own file
+        (see :meth:`ShrinkDatabase.own`), so rows of other directories that
+        share the file cannot hide or skip videos here.
+
         Args:
             dirpath: Directory.
 
@@ -212,7 +217,10 @@ class Shrinker:
             Its :class:`ShrinkDatabase`.
         """
         if dirpath not in self.databases:
-            self.databases[dirpath] = ShrinkDatabase(dirpath, self.log, self.opts.db_name)
+            database = ShrinkDatabase(dirpath, self.log, self.opts.db_name)
+            if not self.opts.keep_copies:            # review mode changes no database
+                database.own(self.state["dir_keys"])
+            self.databases[dirpath] = database
         return self.databases[dirpath]
 
     def plan(self) -> list[tuple[str, int]]:

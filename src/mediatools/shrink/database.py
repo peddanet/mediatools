@@ -29,6 +29,16 @@ class ShrinkDatabase:
     another name. Databases with an early schema (no PRIMARY KEY) are backed
     up and migrated on first use.
 
+    **One file per directory.** Because rows are matched by file name, a
+    database file that several directories share (hard links, e.g. made by
+    a deduplication tool, or a copied file) mixes their rows: a file counts
+    as shrunk or failed because a file of the same name in *another*
+    directory was. :meth:`own` repairs that: a shared file is replaced, for
+    this directory only, by a new file with the rows of this directory, and
+    rows of other directories are removed. The table ``meta`` remembers the
+    directory a file belongs to, so the check costs one ``stat`` and one
+    query afterwards.
+
     Videos that could not be shrunk are kept apart in a second table, so
     ``files`` keeps its meaning ("processed") for every tool that reads it.
     A failure counts only while the file has the recorded size; a changed
@@ -40,6 +50,7 @@ class ShrinkDatabase:
                             size integer, modified text)
         CREATE TABLE failures (name text NOT NULL PRIMARY KEY, size integer,
                                status text, reason text, at text)
+        CREATE TABLE meta (key text NOT NULL PRIMARY KEY, value text)
 
     Attributes:
         name: File name of the database.
@@ -54,6 +65,7 @@ class ShrinkDatabase:
     GROWTH = 1.2
     FAILURES = ("CREATE TABLE IF NOT EXISTS failures (name text NOT NULL PRIMARY KEY, "
                 "size integer, status text, reason text, at text)")
+    META = "CREATE TABLE IF NOT EXISTS meta (key text NOT NULL PRIMARY KEY, value text)"
 
     def __init__(self, directory: str, logger=None, name: str | None = None):
         """Bind the object to a directory.
@@ -110,10 +122,18 @@ class ShrinkDatabase:
 
     # -- lifecycle -------------------------------------------------------
     def ensure(self) -> None:
-        """Create the database or migrate an old schema; add the failures table."""
+        """Create the database or migrate an old schema; add the failures table.
+
+        A new database also gets ``meta`` with its directory.
+        """
+        new = not self.exists()
         self._ensure_files()
         with self._connect() as conn:
             conn.execute(self.FAILURES)
+            if new:
+                conn.execute(self.META)
+                conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('directory', ?)",
+                             (self.directory,))
 
     def _ensure_files(self) -> None:
         """Create the files table or migrate an old schema."""
@@ -303,6 +323,172 @@ class ShrinkDatabase:
         with self._connect() as conn:
             conn.execute("DELETE FROM failures WHERE name = ?", (name,))
         self.failures().pop(name, None)
+
+    # -- one file per directory -----------------------------------------
+    @property
+    def directory(self) -> str:
+        """Return the directory this database belongs to.
+
+        Returns:
+            Absolute directory of the database file.
+        """
+        return os.path.dirname(os.path.abspath(self.path))
+
+    def links(self) -> int:
+        """Return the number of hard links of the database file.
+
+        Returns:
+            ``st_nlink``; 0 if the file does not exist.
+        """
+        try:
+            return os.stat(self.path).st_nlink
+        except OSError:
+            return 0
+
+    def owner(self) -> str | None:
+        """Return the directory stored in the table ``meta``.
+
+        Returns:
+            The stored directory, or None (no file, no table or no entry).
+        """
+        if not self.exists():
+            return None
+        try:
+            with self._connect() as conn:
+                row = conn.execute("SELECT value FROM meta WHERE key = 'directory'").fetchone()
+        except sqlite3.OperationalError:
+            return None
+        return row[0] if row else None
+
+    def foreign(self, keys: dict[str, tuple[int, int] | None] | None = None) -> dict[str, list]:
+        """Find rows that belong to other directories (reads only).
+
+        A ``files`` row is foreign when its stored path lies in another
+        directory that exists (a row whose directory no longer exists is
+        kept: the collection may have been moved). A ``failures`` row is
+        foreign when no file of that name exists in this directory.
+
+        Args:
+            keys: Cache of ``(st_dev, st_ino)`` per directory path, shared
+                between calls to save ``stat`` calls; a new one if None.
+
+        Returns:
+            ``files`` (foreign stored paths), ``failures`` (foreign names),
+            ``hidden`` (names of files in this directory that counted as
+            shrunk only because of a foreign row).
+        """
+        keys = {} if keys is None else keys
+        mine = self._dir_key(self.directory, keys)
+        own_names, foreign_files = set(), []
+        for row_path, _size, _modified in self.rows():
+            if self._dir_key(os.path.dirname(row_path), keys) in (None, mine):
+                own_names.add(os.path.basename(row_path))
+            else:
+                foreign_files.append(row_path)
+        hidden = sorted(name for name in {os.path.basename(p) for p in foreign_files} - own_names
+                        if os.path.isfile(os.path.join(self.directory, name)))
+        foreign_failures = [name for name in self.failures()
+                            if not os.path.exists(os.path.join(self.directory, name))]
+        return {"files": foreign_files, "failures": foreign_failures, "hidden": hidden}
+
+    @staticmethod
+    def _dir_key(path: str, keys: dict[str, tuple[int, int] | None]) -> tuple[int, int] | None:
+        """Return ``(st_dev, st_ino)`` of a directory (cached).
+
+        Args:
+            path: Directory path.
+            keys: Cache.
+
+        Returns:
+            The identity, or None if the directory does not exist.
+        """
+        if path not in keys:
+            try:
+                info = os.stat(path)
+                keys[path] = (info.st_dev, info.st_ino) if os.path.isdir(path) else None
+            except OSError:
+                keys[path] = None
+        return keys[path]
+
+    def own(self, keys: dict[str, tuple[int, int] | None] | None = None) -> dict | None:
+        """Give this directory a database file of its own, without foreign rows.
+
+        Nothing happens if the file does not exist, or if it has a single
+        hard link and ``meta`` already names this directory. A file with
+        several hard links is not changed: a new file with the rows of this
+        directory replaces this directory's name only (the other
+        directories keep the old file until they are repaired themselves).
+        A single file is cleaned in place. Both cases are logged.
+
+        Args:
+            keys: Directory identity cache, see :meth:`foreign`.
+
+        Returns:
+            None if nothing had to be done, otherwise ``links`` (hard links
+            before), ``files``, ``failures`` and ``hidden`` (counts).
+        """
+        links = self.links()
+        if links == 0 or (links == 1 and self.owner() == self.directory):
+            return None
+        found = self.foreign(keys)
+        if links > 1:
+            self._rebuild(set(found["files"]), set(found["failures"]))
+        else:
+            with self._connect() as conn:
+                conn.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in found["files"]])
+                with contextlib.suppress(sqlite3.OperationalError):
+                    conn.executemany("DELETE FROM failures WHERE name = ?",
+                                     [(n,) for n in found["failures"]])
+                conn.execute(self.META)
+                conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('directory', ?)",
+                             (self.directory,))
+        self._index = None
+        self._failures = None
+        result = {"links": links, "files": len(found["files"]),
+                  "failures": len(found["failures"]), "hidden": len(found["hidden"])}
+        if self.log and (links > 1 or result["files"] or result["failures"]):
+            self.log.warning("database %s: %s; removed %i 'done' row(s) and %i failure row(s) of "
+                             "other directories, %i file(s) here are no longer taken as shrunk",
+                             self.path, f"was shared by {links} directories (hard links), now "
+                             "a file of its own" if links > 1 else "held rows of other directories",
+                             result["files"], result["failures"], result["hidden"])
+        return result
+
+    def _rebuild(self, foreign_files: set[str], foreign_failures: set[str]) -> None:
+        """Replace this directory's name of a shared file by a new file.
+
+        The new file is written next to the old one and renamed over this
+        directory's name; the other hard links keep the old file.
+
+        Args:
+            foreign_files: Stored paths to leave out.
+            foreign_failures: Failure names to leave out.
+        """
+        files = [row for row in self.rows() if row[0] not in foreign_files]
+        failures: list[tuple] = []
+        with contextlib.suppress(sqlite3.OperationalError), self._connect() as conn:
+            failures = [row for row in conn.execute(
+                "SELECT name, size, status, reason, at FROM failures").fetchall()
+                if row[0] not in foreign_failures]
+        tmp = f"{self.path}.own-{os.getpid()}"
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(tmp)
+        conn = sqlite3.connect(tmp)
+        try:
+            with conn:
+                conn.execute(self.SCHEMA)
+                conn.execute(self.FAILURES)
+                conn.execute(self.META)
+                conn.executemany("INSERT OR REPLACE INTO files (path, size, modified) VALUES (?, ?, ?)",
+                                 files)
+                conn.executemany("INSERT OR REPLACE INTO failures (name, size, status, reason, at) "
+                                 "VALUES (?, ?, ?, ?, ?)", failures)
+                conn.execute("INSERT INTO meta (key, value) VALUES ('directory', ?)", (self.directory,))
+        finally:
+            conn.close()
+        with open(tmp, "rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(tmp, self.path)
 
     def rows(self) -> list[tuple]:
         """Return all rows (for reports and tests).
