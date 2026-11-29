@@ -5,6 +5,18 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Added
+- `mediatools duplicates [PATH]` reports videos stored more than once and
+  changes nothing: identical files (size, quick hash, full SHA-256, cached)
+  and likely copies (a shared ID, hash fragment or recording time stamp in
+  the name and the same playing time). Hard-linked names count as one
+  file. The console shows counts and sizes only; every file is listed in
+  `reports/duplicates_<time>.tsv`. Options `--exact-only`, `--min-size MB`.
+
+### Changed
+- Commands defined in their own class register a handler; `Cli` no longer
+  needs a wrapper method for `rename-db` and `db-check`.
+
 ## [1.17.5] - 2026-11-29
 
 ### Fixed

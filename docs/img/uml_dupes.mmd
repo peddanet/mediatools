@@ -1,0 +1,43 @@
+classDiagram
+  direction LR
+  class DuplicatesCommand {
+    +directory
+    +config
+    +data
+    +init(directory, config, data)
+    +add_parser(sub)
+    +run(args)
+    +summary(log, title, groups)
+    +write(exact, likely)
+  }
+  class DuplicateFinder {
+    +root
+    +log
+    +probe
+    +hashes
+    +durations
+    +min_size
+    +hashed
+    +init(root, log, probe, hashes, durations, min_size)
+    +scan()
+    +quick_hash(path, size)
+    +full_hash(entry)
+    +exact(entries)
+    +duration(entry)
+    +same_length(first, second)
+    +likely(entries, exact)
+    +saving(group)
+    -_progress(text)
+  }
+  class HashCache {
+    +parse(text)
+    +format(value)
+  }
+  class NameTokens {
+    +of(path)
+    +identifies(word)
+  }
+  DuplicatesCommand ..> DuplicateFinder
+  DuplicatesCommand ..> HashCache
+  DuplicateFinder --> HashCache
+  DuplicateFinder ..> NameTokens

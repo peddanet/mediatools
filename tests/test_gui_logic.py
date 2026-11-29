@@ -74,7 +74,7 @@ def test_catalog_covers_every_command_and_option() -> None:
     """Every subcommand and visible option of the command line is in the GUI."""
     commands = {spec.name: spec for spec in catalog().commands()}
     assert set(commands) == {"shrink", "estimate", "queue", "reload", "status", "stop", "update",
-                             "progress", "triage", "broken", "flatten", "sync", "rename-db", "db-check",
+                             "progress", "triage", "broken", "flatten", "sync", "rename-db", "db-check", "duplicates",
                              "config", "snapshot", "savings", "where"}
     shrink = commands["shrink"]
     assert shrink.option("--continue-log") is None            # hidden option

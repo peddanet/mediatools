@@ -85,6 +85,7 @@ a test folder, back up, then work (section "First steps").
 | `config` | show or create the configuration file | data directory only |
 | `rename-db` | rename shrink databases to the configured name | database files only |
 | `db-check` | find shrink databases shared by several directories and rows of other directories; `--fix` repairs | database files only (with `--fix`) |
+| `duplicates` | report videos stored more than once: identical files and likely copies | nothing (report and caches) |
 | `savings` | freed space per session or per day, from the shrink logs | nothing |
 | `gui` | window with a tab per task; runs the commands above | `state/gui.json`, optional menu entry |
 
@@ -1773,6 +1774,49 @@ find ~/Pictures/collection/A -samefile "$HOME/Pictures/collection/A/_flat/LINKNA
 Each run saves `plans/flatten_<ts>.tsv`. `--undo PLAN` removes exactly the
 links of that plan that are still identical to their source.
 
+# duplicates
+
+Reports videos that are stored more than once - **it changes nothing**.
+Replacing copies by hard links is a separate, later step with its own
+plan and undo; this command only measures.
+
+~~~bash
+mediatools duplicates PATH                   # identical files and likely copies
+mediatools duplicates PATH --exact-only      # identical files only, no ffprobe
+mediatools duplicates PATH --min-size 50     # leave out files smaller than 50 MB (default 1 MB)
+~~~
+
+Every file (inode) is looked at once: several names of one hard-linked
+file share their data and are **no** duplicates; the console reports how
+many such names there are.
+
+| Stage | Criterion | Certainty |
+|---|---|---|
+| exact | same size, then the same SHA-256 over size, first and last MiB, then the same SHA-256 of the whole file | identical content |
+| likely | a shared identifying part of the name and the same playing time (difference at most 1 s or 1 % of the longer one) | a candidate for review |
+
+An **identifying part of the name** is a recording time stamp
+(`YYYYMMDD` and `HHMMSS`, with or without a separator) or a run of at least
+8 letters and digits with at least 3 digits - IDs and hash fragments.
+Bare dates, words with a year (`party2023`), plain words and numbers with
+fewer than 10 digits do not count. A part shared by more than 20 files is
+too common and ignored. Typical finds: a copy renamed with a prefix, or a
+copy that was shrunk while the other one was not - their content differs,
+so only the second stage finds them.
+
+The console shows counts and sizes only: per stage the number of groups and
+files, and the space that would be freed if only the **smallest** file of
+each group stayed, then the ten largest groups as sizes. The report
+`<state>/reports/duplicates_<time>.tsv` (mode 600) lists every file of
+every group: stage, group, size in bytes, playing time, number of hard
+links, SHA-256 (exact stage), path. Digests are cached in
+`~/.cache/mediatools/duplicates_sha256.tsv` (by path, size and mtime) and
+playing times in the cache shared with triage and estimate, so a second
+run reads only new or changed files in full.
+
+Reading every file of the same size in full takes time on a large
+collection; progress is logged every 30 s with the amount read so far.
+
 # sync
 
 ## Workflow
@@ -1973,7 +2017,7 @@ reload). Command line and window therefore always behave the same.
 |---|---|
 | shrink | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. *Add*/*Change* open the job dialog: all jobs so far and the shrink form |
 | savings | freed space per session or per day, newest first, and the total |
-| update, progress, triage, flatten, sync, rename-db, db-check, snapshot | form with every option, command line, *Run*, *Preview*, output pane |
+| update, progress, triage, flatten, sync, rename-db, db-check, duplicates, snapshot | form with every option, command line, *Run*, *Preview*, output pane |
 | config | editor of `mediatools.ini` (checked before saving) and the effective values |
 | files | `logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten |
 
@@ -2185,6 +2229,10 @@ owner; it needs `sudo` because the mount point of a disk formatted as ext4
 belongs to root. Afterwards everything runs as normal user.
 
 # Glossary
+
+**SHA-256** -- cryptographic hash function; two files with the same
+SHA-256 digest have, for all practical purposes, the same content.
+[FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
 
 **CRF** -- constant rate factor; quality-based rate control of x264/x265.
 [FFmpeg H.265 guide](https://trac.ffmpeg.org/wiki/Encode/H.265)

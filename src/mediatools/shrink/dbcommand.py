@@ -51,6 +51,7 @@ class DatabaseCommand:
         cmd.add_argument("new", help="new database file name")
         cmd.add_argument("path", nargs="?", help="directory (default: [collection] root)")
         cmd.add_argument("--dry-run", action="store_true", help="only list what would change")
+        cmd.set_defaults(handler=lambda directory, args: DatabaseCommand(directory).rename(args))
 
         cmd = sub.add_parser("db-check", help="find shrink databases shared by several "
                                               "directories (hard links) and rows of other "
@@ -59,6 +60,7 @@ class DatabaseCommand:
         cmd.add_argument("--fix", action="store_true",
                          help="give every directory a database file of its own and remove "
                               "rows of other directories (videos are not touched)")
+        cmd.set_defaults(handler=lambda directory, args: DatabaseCommand(directory).check(args))
 
     def rename(self, args: argparse.Namespace) -> int:
         """Run ``mediatools rename-db``.
