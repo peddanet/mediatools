@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-11-29
+
 ### Added
 - `mediatools duplicates --link` replaces identical copies (same SHA-256)
   by hard links to one file per group: the file with most links, then the

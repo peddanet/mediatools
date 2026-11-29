@@ -1,2 +1,2 @@
 """mediatools - maintenance tools for large local media collections."""
-__version__ = "1.18.0"
+__version__ = "1.19.0"
