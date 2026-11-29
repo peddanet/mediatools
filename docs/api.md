@@ -8130,7 +8130,8 @@ Returns:
 ~~~text
 Runs ``mediatools duplicates``: report exact and likely duplicates.
 
-Nothing is changed. The console shows counts and sizes only; the report
+Without ``--link`` nothing is changed. The console shows counts and
+sizes only; the report
 ``<state>/reports/duplicates_<time>.tsv`` lists every file of every
 group (stage, group, size, playing time, hard links, digest, path) for
 the review.
@@ -8181,7 +8182,40 @@ Args:
     args: Parsed arguments (``path``, ``min_size``, ``exact_only``).
 
 Returns:
-    0.
+    0; with ``--link``/``--undo`` see :meth:`link` and :meth:`undo`;
+    3 while a shrink job runs.
+~~~
+
+**`link`**
+
+~~~text
+link(self, exact: list[list[Entry]], log: logging.Logger, prompt: Prompt) -> int
+
+Plan, confirm and apply hard links for the exact duplicates.
+
+Args:
+    exact: Exact groups.
+    log: Logger.
+    prompt: Asks for confirmation.
+
+Returns:
+    0 done or declined, 1 if a replacement failed.
+~~~
+
+**`undo`**
+
+~~~text
+undo(self, plan: str, log: logging.Logger, prompt: Prompt) -> int
+
+Restore copies of their own for the names of a --link plan.
+
+Args:
+    plan: Plan file.
+    log: Logger.
+    prompt: Asks for confirmation.
+
+Returns:
+    0 done or declined, 1 if the plan cannot be read or a copy failed.
 ~~~
 
 **`summary`**
@@ -8426,6 +8460,161 @@ Args:
 
 Returns:
     The digest, or an empty string.
+~~~
+
+### `DuplicateLinker` (`mediatools.dupes.linker`) {.unnumbered}
+
+~~~text
+Turns groups of identical files into one file with several names.
+
+For every group of exact duplicates one file is kept (the **keeper**:
+most hard links, then the oldest, then the shortest path); every name
+of every other file of the group becomes a hard link to the keeper.
+Space is freed for a replaced file only when all of its names lie in
+the searched tree - a file with a name elsewhere keeps its data there.
+
+Each replacement is checked first: the name must still be the planned
+file (device, inode, size, mtime) and the keeper must still have the
+planned size, both on the same file system. The new link is created
+under a temporary name in the same directory and renamed over the old
+name (atomic); nothing is deleted any other way. The replaced name takes
+over the keeper's time stamp and permissions (one file, one inode).
+
+:meth:`undo` gives every replaced file a copy of its own again, with
+its old time stamp and permissions, as long as the name is still a
+link to the keeper; names that shared one file before share the
+restored copy again. It needs the space of the copies.
+
+Attributes:
+    log: Logger.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, log: logging.Logger)
+
+Store the logger.
+
+Args:
+    log: Logger.
+~~~
+
+**`keeper`**
+
+~~~text
+keeper(group: list[Entry]) -> Entry
+
+Choose the file that stays.
+
+Args:
+    group: Identical files.
+
+Returns:
+    The file with most hard links, then the oldest, then the
+    shortest path.
+~~~
+
+**`plan`**
+
+~~~text
+plan(self, groups: list[list[Entry]]) -> tuple[list[dict], dict]
+
+Plan the replacements.
+
+Args:
+    groups: Exact groups from :meth:`DuplicateFinder.exact`.
+
+Returns:
+    Steps (one per name to replace) and counters ``groups``,
+    ``names``, ``freed`` (bytes), ``other_fs`` (groups left out
+    because their files lie on different file systems), ``outside``
+    (replaced files that keep their data through a name outside
+    the tree).
+~~~
+
+**`apply`**
+
+~~~text
+apply(self, steps: list[dict]) -> dict
+
+Replace the planned names by hard links to their keeper.
+
+Args:
+    steps: Steps from :meth:`plan`.
+
+Returns:
+    Counters ``linked``, ``skipped`` (changed since planning),
+    ``error``.
+~~~
+
+**`undo`**
+
+~~~text
+undo(self, steps: list[dict]) -> dict
+
+Give every replaced name a copy of its own again.
+
+Args:
+    steps: Steps of an applied plan.
+
+Returns:
+    Counters ``restored``, ``skipped`` (no longer a link to the
+    keeper), ``error``.
+~~~
+
+**`write`**
+
+~~~text
+write(path: str, steps: list[dict]) -> None
+
+Store a plan (mode 600).
+
+Args:
+    path: Plan file.
+    steps: Steps.
+~~~
+
+**`read`**
+
+~~~text
+read(path: str) -> list[dict]
+
+Load a plan.
+
+Args:
+    path: Plan file written by :meth:`write`.
+
+Returns:
+    Its steps.
+
+Raises:
+    ValueError: The file is no duplicates plan.
+~~~
+
+**`_tmp`**
+
+~~~text
+_tmp(self, target: str) -> str
+
+Return a temporary name next to a target.
+
+Args:
+    target: Path to replace.
+
+Returns:
+    Hidden name in the same directory.
+~~~
+
+**`_remove`**
+
+~~~text
+_remove(path: str) -> None
+
+Remove a temporary file if it exists.
+
+Args:
+    path: File.
 ~~~
 
 ### `NameTokens` (`mediatools.dupes.nametokens`) {.unnumbered}
