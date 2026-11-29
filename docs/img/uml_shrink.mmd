@@ -21,7 +21,24 @@ classDiagram
     +failures()
     +failure_reason(name)
     +clear_failure(file_path)
+    +directory()
+    +links()
+    +owner()
+    +foreign(keys)
+    -_dir_key(path, keys)
+    +own(keys)
+    -_rebuild(foreign_files, foreign_failures)
     +rows()
+  }
+  class DatabaseCommand {
+    +directory
+    +config
+    +init(directory, config)
+    +add_parser(sub)
+    +rename(args)
+    +check(args)
+    +find(root, name)
+    +inspect(directories, log, fix)
   }
   class DatabaseRenamer {
     +root
@@ -477,6 +494,7 @@ classDiagram
     +session
     +encoders
     +mtimes
+    +dir_keys
   }
   class RunningEncode {
     +slot
@@ -552,6 +570,8 @@ classDiagram
     +seconds(quality, files, length)
     +speed(quality)
   }
+  DatabaseCommand ..> DatabaseRenamer
+  DatabaseCommand ..> ShrinkDatabase
   HevcEncoder ..> _Progress
   EstimateCommand ..> JobEntry
   EstimateCommand ..> JobRegistry
@@ -628,6 +648,7 @@ classDiagram
   ShrinkState ..> JobSpec
   ShrinkState ..> Ledger
   ShrinkState ..> ResultTable
+  ShrinkState ..> ShrinkDatabase
   ShrinkState ..> SpaceTally
   ShrinkState ..> ThroughputLog
   RunningEncode ..> ShrinkDatabase

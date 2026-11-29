@@ -40,6 +40,8 @@ class ShrinkState(TypedDict):
             encoder).
         mtimes: Modification times of the videos being encoded, taken
             before the replacement (for the ledger).
+        dir_keys: ``(st_dev, st_ino)`` per directory path, shared by the
+            database checks of one run (see :meth:`ShrinkDatabase.own`).
     """
 
     durations: DurationCache | None
@@ -57,3 +59,4 @@ class ShrinkState(TypedDict):
     session: str
     encoders: list
     mtimes: dict[str, float]
+    dir_keys: dict[str, tuple[int, int] | None]

@@ -23,6 +23,7 @@ mediatools sync      rsync backup that keeps hard links and never deletes
 mediatools snapshot  versioned backups with rsnapshot on a removable disk
 mediatools config    one local file for paths and names (kept outside the repo)
 mediatools rename-db rename shrink databases: rename-db OLD NEW [PATH]
+mediatools db-check  find (--fix: repair) shrink databases shared by directories
 mediatools where     where configuration, logs, state and data are kept
 ```
 
@@ -86,6 +87,7 @@ mediatools sync      rsync backup that keeps hard links and never deletes
 mediatools snapshot  versioned backups with rsnapshot on a removable disk
 mediatools config    one local file for paths and names (kept outside the repo)
 mediatools rename-db rename shrink databases: rename-db OLD NEW [PATH]
+mediatools db-check  find (--fix: repair) shrink databases shared by directories
 mediatools where     where configuration, logs, state and data are kept
 ```
 
@@ -280,7 +282,7 @@ command line can do, the window can do as well:
   and freed by all runs, the end of its log, and the buttons *Stop after
   current file* and *Reload installed release*. Below, the form that starts
   a shrink. The shrink keeps running when the window is closed.
-* **update, progress, triage, flatten, sync, rename-db, snapshot**: one form
+* **update, progress, triage, flatten, sync, rename-db, db-check, snapshot**: one form
   each with a field per option, the command line that will run (*Copy
   command* puts it on the clipboard), *Run*, and *Preview* for commands
   with `--dry-run`, `--list` or `--report-only`.
