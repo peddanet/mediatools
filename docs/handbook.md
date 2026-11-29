@@ -85,7 +85,7 @@ a test folder, back up, then work (section "First steps").
 | `config` | show or create the configuration file | data directory only |
 | `rename-db` | rename shrink databases to the configured name | database files only |
 | `db-check` | find shrink databases shared by several directories and rows of other directories; `--fix` repairs | database files only (with `--fix`) |
-| `duplicates` | report videos stored more than once: identical files and likely copies | nothing (report and caches) |
+| `duplicates` | report videos stored more than once: identical files and likely copies; `--link` makes identical copies hard links | nothing (report and caches); with `--link` the names of identical copies |
 | `savings` | freed space per session or per day, from the shrink logs | nothing |
 | `gui` | window with a tab per task; runs the commands above | `state/gui.json`, optional menu entry |
 
@@ -1776,9 +1776,9 @@ links of that plan that are still identical to their source.
 
 # duplicates
 
-Reports videos that are stored more than once - **it changes nothing**.
-Replacing copies by hard links is a separate, later step with its own
-plan and undo; this command only measures.
+Reports videos that are stored more than once. Without `--link` **it
+changes nothing**; `--link` replaces identical copies by hard links (see
+below).
 
 ~~~bash
 mediatools duplicates PATH                   # identical files and likely copies
@@ -1816,6 +1816,48 @@ run reads only new or changed files in full.
 
 Reading every file of the same size in full takes time on a large
 collection; progress is logged every 30 s with the amount read so far.
+
+## Replacing identical copies by hard links
+
+~~~bash
+mediatools duplicates PATH --link                      # plan, show, ask, then link
+mediatools duplicates PATH --link --yes                # without the question
+mediatools duplicates --undo ~/.local/state/mediatools/plans/duplicates_<time>.json
+~~~
+
+Since 1.19.0. Only **exact** duplicates (the same SHA-256 of the whole
+file) are linked; likely duplicates are never touched. Per group one file
+stays, the **keeper**: the one with most hard links, then the oldest, then
+the shortest path. Every name of every other file of the group becomes a
+hard link to the keeper, so all names show the same data and the space of
+the other files is freed - except for a file that also has a name outside
+the searched tree: its data stays there (the plan counts such files).
+Groups whose files lie on different file systems are left out (a hard
+link cannot cross them).
+
+The plan is stored in `<state>/plans/duplicates_<time>.json` (mode 600)
+before anything changes, and the numbers are shown before the question
+`Replace N name(s) by hard links? [y/N]`. Each replacement checks first
+that the name is still the planned file (device, inode, size, time stamp)
+and the keeper still the planned one; changed files are left alone and
+counted. The link is created under a hidden temporary name in the same
+folder and renamed over the old name, so a name is never missing. A
+linked name shows the keeper's time stamp and permissions (one file).
+
+`--undo PLAN` gives every replaced file a copy of its own again with its
+old time stamp and permissions, as long as the name is still a link to
+the keeper; names that shared one file before share the restored copy
+again. It needs the space of the copies. Both `--link` and `--undo`
+refuse to run while a shrink job runs (exit code 3), because the job may
+be encoding one of the files.
+
+**Backups.** `mediatools sync` copies with `rsync -aH`: names that are hard
+links of one file in the source become hard links in the target as well,
+also where the target already holds separate copies (checked with rsync
+3.2.7: the existing copy is replaced by a link, itemised as `hf`). The
+backup therefore frees the same space at its next `sync`. Older snapshots
+of `mediatools snapshot` keep their separate copies until they are rotated
+out.
 
 # sync
 

@@ -7,6 +7,8 @@ classDiagram
     +init(directory, config, data)
     +add_parser(sub)
     +run(args)
+    +link(exact, log, prompt)
+    +undo(plan, log, prompt)
     +summary(log, title, groups)
     +write(exact, likely)
   }
@@ -33,11 +35,25 @@ classDiagram
     +parse(text)
     +format(value)
   }
+  class DuplicateLinker {
+    +log
+    +init(log)
+    +keeper(group)
+    +plan(groups)
+    +apply(steps)
+    +undo(steps)
+    +write(path, steps)
+    +read(path)
+    -_tmp(target)
+    -_remove(path)
+  }
   class NameTokens {
     +of(path)
     +identifies(word)
   }
   DuplicatesCommand ..> DuplicateFinder
+  DuplicatesCommand ..> DuplicateLinker
   DuplicatesCommand ..> HashCache
   DuplicateFinder --> HashCache
   DuplicateFinder ..> NameTokens
+  DuplicateLinker ..> DuplicateFinder
