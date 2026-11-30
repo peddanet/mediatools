@@ -6,9 +6,11 @@ import json
 import logging
 import os
 import stat
+import time
 from collections.abc import Callable
 from typing import TypedDict
 
+from mediatools.gifs.commitprogress import CommitProgress
 from mediatools.gifs.origin import OriginFinder
 
 
@@ -70,7 +72,7 @@ class GifCommitter:
         self.log = log
 
     @staticmethod
-    def other_names(root: str, steps: list[Step]) -> None:
+    def other_names(root: str, steps: list[Step], log: logging.Logger | None = None) -> None:
         """Find the further names of GIFs whose data has several names.
 
         Walks the whole tree, ``_flat`` folders included (hidden folders
@@ -79,6 +81,8 @@ class GifCommitter:
         Args:
             root: Tree to search.
             steps: Steps; changed in place.
+            log: Logs a heartbeat every :attr:`CommitProgress.INTERVAL`
+                seconds while the tree is searched (since 1.28.3), or None.
         """
         wanted: dict[tuple[int, int], Step] = {}
         for step in steps:
@@ -87,8 +91,13 @@ class GifCommitter:
                 wanted[(info.st_dev, info.st_ino)] = step
         if not wanted:
             return
+        last, looked = time.monotonic(), 0
         for folder, dirs, files in os.walk(root):
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            looked += 1
+            if log is not None and time.monotonic() - last >= CommitProgress.INTERVAL:
+                log.info("  ... looking for further names of the GIFs: %i folder(s) so far", looked)
+                last = time.monotonic()
             for name in files:
                 path = os.path.join(folder, name)
                 with contextlib.suppress(OSError):
@@ -132,13 +141,14 @@ class GifCommitter:
         return True
 
     def apply(self, steps: list[Step], digest: Callable[[str], str],
-              done: Callable[[Step], None]) -> dict[str, int]:
+              done: Callable[[Step], None], progress: CommitProgress | None = None) -> dict[str, int]:
         """Remove the GIFs of the steps that still match.
 
         Args:
             steps: Steps.
             digest: Function path -> SHA-256 (the GIF is read once more).
             done: Called with every step whose GIF was removed.
+            progress: Logs where the run stands (since 1.28.3), or None.
 
         Returns:
             Counts ``removed``, ``linked``, ``skipped``, ``error`` and ``freed``
@@ -147,6 +157,9 @@ class GifCommitter:
         result = {"removed": 0, "linked": 0, "skipped": 0, "error": 0, "freed": 0}
         for step in steps:
             first = step["names"][0]["gif"]
+            freed = result["freed"]
+            if progress is not None:
+                progress.begin(first)
             try:
                 if not self.unchanged(step, digest):
                     result["skipped"] += 1
@@ -171,6 +184,9 @@ class GifCommitter:
             except OSError as error:
                 result["error"] += 1
                 self.log.error("cannot remove %s: %s", first, error)
+            finally:
+                if progress is not None:
+                    progress.end(step["size"] or 0, result["freed"] - freed)
         return result
 
     @staticmethod

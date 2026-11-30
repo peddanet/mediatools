@@ -5,6 +5,17 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.3] - 2026-11-30
+
+### Fixed
+- The accept step (`shrink --media gif --accept`, `gif --commit`, the
+  review's *Accept folder* and *Accept job...*) printed nothing between its
+  question and its result, although it reads every GIF once more
+  (SHA-256) - hundreds of GB for a large job. It now says how much it will
+  read and logs a progress line every 5 s: GIFs done of all, GB checked of
+  all, GB freed, the reading rate, the time left and the GIF in work; the
+  search for further names of the GIFs' data logs a heartbeat.
+
 ## [1.28.2] - 2026-11-30
 
 ### Fixed
