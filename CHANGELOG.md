@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-11-30
+
 ### Added
 - `mediatools update` checks `version=` in `patch.info`: the release an
   archive is built for (also at the end of its file name,
