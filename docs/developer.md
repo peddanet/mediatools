@@ -309,7 +309,7 @@ loops.
 
 | Class | Responsibility |
 |---|---|
-| `GifCommand` | the command `gif`: scan (one item per inode with all its names, largest first, origin and row per name), report, `--convert` in a thread pool (each job runs ffmpeg), `--commit` via `GifCommitter`; recognises GIFs downloaded again by their digest (since 1.20.0) |
+| `GifCommand` | the command `gif`: scan (one item per inode with all its names, largest first, origin and row per name), report, `--convert` in a thread pool (each job runs ffmpeg), `--commit` via `GifCommitter`; recognises GIFs downloaded again by their digest (since 1.20.0); holds a `SleepInhibitor` lock during `--convert` and `--commit` (since 1.21.0) |
 | `GifConverter` | ffmpeg/ffprobe: transparency (`alphaextract` + `signalstats` YMIN < 255), SVT-AV1 4:2:0 CRF 30 to a hidden temporary name, full decode and frame count, size check, `os.replace` |
 | `OriginFinder` | origin of a folder by the nearest downloader database above it (`medias`, `campaign`, `plain`), read-only, cached per folder |
 | `GifRecords` | table `gifs` in the folder's shrink database; SHA-256 of a file |

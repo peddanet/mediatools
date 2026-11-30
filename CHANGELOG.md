@@ -5,6 +5,15 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-11-30
+
+### Added
+- `mediatools gif --convert` and `--commit` keep the computer from
+  sleeping while they run (systemd inhibitor lock `sleep:idle`, as
+  `shrink` does); a report without options takes no lock. If the lock is
+  refused or `systemd-inhibit` is missing, a warning is logged and the run
+  goes on.
+
 ## [1.20.1] - 2026-11-30
 
 ### Fixed
