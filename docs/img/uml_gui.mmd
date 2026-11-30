@@ -16,6 +16,7 @@ classDiagram
     +init(root, catalog, store, ask, refresh_ms, config)
     -_monitor_frame()
     -_build(monitor, store, ask, refresh_ms)
+    -_review(header, refresh_ms)
     -_shrink_tab(panes, spec, console, store_ask, refresh_ms)
     +new_shrink(media)
     +parse_shrink(args)
@@ -283,9 +284,20 @@ classDiagram
     +show(content)
     +line_of(line)
   }
+  class MimeApps {
+    +folders
+    +init(folders)
+    +read_entry(path)
+    +command(exec_line)
+    +entries()
+    +programs(mime)
+  }
   class Opener {
     +program
-    +init(program)
+    +args
+    +label
+    +init(program, args, label)
+    +from_command(command)
     +open(path)
   }
   class OptionSpec {
@@ -329,6 +341,40 @@ classDiagram
     +shift(step)
     +launch(args)
   }
+  class ReviewHooks {
+    +counted
+    +config
+    +opener
+    +counted(_count)
+    +init(counted, config, opener)
+  }
+  class ReviewPanel {
+    +frame
+    +hooks
+    +tree
+    +summary
+    +message
+    +console
+    +folders
+    +root
+    +loading
+    +init(master, hooks, console)
+    +finished(code)
+    +start_load()
+    +poll_load()
+    +show(folders, left_alone)
+    +size(value)
+    +selected_files()
+    +selected_folder()
+    -_play(key, fallback, kind)
+    +play_gif()
+    +play_video()
+    +play_both()
+    +open_folder()
+    +reject()
+    +accept_folder()
+    +accept_all()
+  }
   class SavingsPanel {
     +frame
     +logs
@@ -349,11 +395,13 @@ classDiagram
     +maximum
     +empty
     +off
+    +mime
     +name()
     +check(value)
+    -_check_text(value)
     -_check_number(value)
     +warning(value)
-    +init(section, key, label, kind, hint, choices, minimum, maximum, empty, off)
+    +init(section, key, label, kind, hint, choices, minimum, maximum, empty, off, mime)
   }
   class SettingsCatalog {
     +SECTIONS
@@ -375,7 +423,7 @@ classDiagram
     +places
     +init(master, model, hooks, opener)
     -_field_page(body, fields)
-    -_input(page, field)
+    -_input(page, field, found)
     -_privacy_page(body)
     -_folders_page(body)
     +select(index)
@@ -397,13 +445,15 @@ classDiagram
     +saved
     +ask
     +choose_folder
+    +programs
     +close(_args)
     +edit_file(_args)
     +rename_db(_args)
     +saved(_args)
     +ask(_title, _text)
     +choose_folder(start)
-    +init(close, edit_file, rename_db, saved, ask, choose_folder)
+    +programs(mime)
+    +init(close, edit_file, rename_db, saved, ask, choose_folder, programs)
   }
   class SettingsModel {
     +config_factory
@@ -511,6 +561,8 @@ classDiagram
   MediaToolsApp --> FormStore
   MediaToolsApp ..> JobDialog
   MediaToolsApp ..> JobList
+  MediaToolsApp ..> ReviewHooks
+  MediaToolsApp ..> ReviewPanel
   MediaToolsApp ..> SavingsPanel
   MediaToolsApp ..> SettingsDialog
   MediaToolsApp ..> SettingsHooks
@@ -543,6 +595,9 @@ classDiagram
   OptionSpec ..> CommandCatalog
   QueueList ..> JobList
   QueueList --> ShrinkMonitor
+  ReviewHooks ..> Opener
+  ReviewPanel --> ConsoleView
+  ReviewPanel --> ReviewHooks
   SettingsCatalog ..> Appearance
   SettingsCatalog ..> SettingField
   SettingsDialog --> Opener
@@ -550,6 +605,7 @@ classDiagram
   SettingsDialog --> SettingsCatalog
   SettingsDialog --> SettingsHooks
   SettingsDialog --> SettingsModel
+  SettingsHooks ..> MimeApps
   SettingsModel ..> SettingField
   SettingsModel ..> SettingsCatalog
   ShrinkMonitor ..> ShrinkReading

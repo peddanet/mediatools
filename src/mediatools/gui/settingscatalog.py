@@ -83,6 +83,13 @@ class SettingsCatalog:
             SettingField("gui", "desktop_entry", "Keep the application menu entry", "flag",
                          "put it back if it is missing", off="no"),
         )),
+        ("Review", (
+            SettingField("review", "gif_viewer", "GIF viewer", "program",
+                         "plays the GIF in the review; xdg-open = the desktop's default",
+                         empty=False, mime="image/gif"),
+            SettingField("review", "video_player", "Video player", "program",
+                         "plays the video in the review", empty=False, mime="video/mp4"),
+        )),
         ("Update", (
             SettingField("update", "yes", "Apply archives without asking", "flag",
                          "same as mediatools update --yes; its guards still stop"),

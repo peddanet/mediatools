@@ -8,6 +8,7 @@ classDiagram
     +init(directory, config, data, converter)
     +add_parser(sub)
     +run(args)
+    +search_root(root)
     +records(folder)
     +scan(root, min_size, log)
     +settle(items)
@@ -77,6 +78,38 @@ classDiagram
     +set_status(name, status, reason)
     +video_name(gif_name)
   }
+  class GifRejecter {
+    +command
+    +log
+    +init(command, log)
+    +items(root, paths)
+    +video_ok(path, size)
+    +reject(root, paths, prompt)
+  }
+  class ReviewFile {
+    +gif
+    +video
+    +size
+    +video_size
+    +init(gif, video, size, video_size)
+  }
+  class ReviewFolder {
+    +path
+    +action
+    +files
+    +size()
+    +video_size()
+    +init(path, action, files)
+  }
+  class ReviewList {
+    +root
+    +db_name
+    +left_alone
+    +HEARTBEAT
+    +init(root, db_name)
+    +load(heartbeat)
+    +waiting(folder, row, seen)
+  }
   class GifEncoder {
     +converter
     +failure
@@ -102,6 +135,7 @@ classDiagram
     +add_options(cmd)
     +jobs(args, config)
     +create(root, logger, args, config, directory)
+    +reject(directory, root, args)
     +accept(directory, root, args)
   }
   GifCommand ..> GifCommitter
@@ -115,9 +149,18 @@ classDiagram
   GifCommitter ..> Step
   Step ..> StepName
   GifRecords ..> Name
+  GifRejecter --> GifCommand
+  GifRejecter ..> GifRecords
+  GifRejecter ..> Item
+  ReviewFolder ..> ReviewFile
+  ReviewList ..> GifRecords
+  ReviewList ..> OriginFinder
+  ReviewList ..> ReviewFile
+  ReviewList ..> ReviewFolder
   GifEncoder --> GifConverter
   GifShrinker --> GifCommand
   GifShrinker ..> GifConverter
   GifShrinker --> GifEncoder
   GifShrinker ..> GifRecords
+  GifShrinker ..> GifRejecter
   GifShrinker --> Item

@@ -23,7 +23,9 @@ class GifRecords:
     * ``committed`` - the GIF was removed (or replaced by a link to the
       video),
     * ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
-      ``reason`` says why.
+      ``reason`` says why,
+    * ``rejected`` - the video was rejected in the review and deleted, the
+      GIF stays and is not converted again while it is unchanged (since 1.28.0).
 
     Schema::
 
