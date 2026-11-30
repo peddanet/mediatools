@@ -20,6 +20,7 @@ from mediatools.core.runcontrol import RunControl
 from mediatools.core.runlog import RunLog
 from mediatools.core.sleepinhibitor import SleepInhibitor
 from mediatools.core.walker import TreeWalker
+from mediatools.gifs.commitprogress import CommitProgress
 from mediatools.gifs.committer import GifCommitter, Step
 from mediatools.gifs.converter import GifConverter
 from mediatools.gifs.origin import OriginFinder
@@ -560,7 +561,7 @@ class GifCommand:
             log.info("nothing to commit: no converted GIFs (run --convert first)")
             return 0
         committer = GifCommitter(log)
-        committer.other_names(root, steps)
+        committer.other_names(root, steps, log)
         names = [n for s in steps for n in s["names"]]
         links = sum(1 for n in names if n["kind"] == OriginFinder.CAMPAIGN)
         others = sum(len(s["others"]) for s in steps)
@@ -585,7 +586,10 @@ class GifCommand:
                 folder, base = os.path.split(name["gif"])
                 self.records(folder).set_status(base, "committed")
 
-        result = committer.apply(steps, GifRecords.sha256, record)
+        log.info("checking and removing %i GIF(s), %.1f GB to read (a progress line every %.0f s)",
+                 len(steps), sum(s["size"] or 0 for s in steps) / 1e9, CommitProgress.INTERVAL)
+        result = committer.apply(steps, GifRecords.sha256, record,
+                                 CommitProgress(log, len(steps), sum(s["size"] or 0 for s in steps)))
         log.info("done: %i name(s) deleted, %i replaced by a link, %i file(s) skipped (changed), %i error(s); "
                  "%.1f GB freed",
                  result["removed"], result["linked"], result["skipped"], result["error"], result["freed"] / 1e9)

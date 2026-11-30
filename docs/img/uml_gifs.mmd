@@ -29,13 +29,29 @@ classDiagram
   }
   class Name {
   }
+  class CommitProgress {
+    +log
+    +total
+    +total_bytes
+    +done
+    +done_bytes
+    +freed
+    +clock
+    +start
+    +last
+    +INTERVAL
+    +init(log, total, total_bytes, clock)
+    +begin(path)
+    +end(size, freed)
+    +duration(seconds)
+  }
   class GifCommitter {
     +log
     +init(log)
-    +other_names(root, steps)
+    +other_names(root, steps, log)
     +write(path, steps)
     -_relink(step)
-    +apply(steps, digest, done)
+    +apply(steps, digest, done, progress)
     +unchanged(step, digest)
   }
   class Step {
@@ -161,6 +177,7 @@ classDiagram
     +reject(directory, root, args)
     +accept(directory, root, args)
   }
+  GifCommand ..> CommitProgress
   GifCommand ..> GifCommitter
   GifCommand --> GifConverter
   GifCommand ..> GifRecords
@@ -168,6 +185,7 @@ classDiagram
   GifCommand ..> OriginFinder
   GifCommand ..> Step
   Item ..> Name
+  GifCommitter ..> CommitProgress
   GifCommitter ..> OriginFinder
   GifCommitter ..> Step
   Step ..> StepName

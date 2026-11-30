@@ -9107,6 +9107,91 @@ Keys:
     row: Its row in the folder's ``gifs`` table, or None.
 ~~~
 
+### `CommitProgress` (`mediatools.gifs.commitprogress`) {.unnumbered}
+
+~~~text
+Logs where a long accept run stands, at most every :attr:`INTERVAL` seconds.
+
+The accept step reads every GIF once more (SHA-256 against the
+recorded value) before it removes it - for thousands of GIFs hundreds of
+GB. The line has the shape of the shrink progress line: GIFs done of
+all, GB checked of all, GB freed, the reading rate, the time left and
+the GIF in work (since 1.28.3; before, nothing was printed between the
+question and the result).
+
+Attributes:
+    log: Logger.
+    total: GIF files of the run.
+    total_bytes: Their bytes.
+    done: GIF files finished (removed, linked or skipped).
+    done_bytes: Their bytes.
+    freed: Bytes freed so far.
+    clock: Monotonic clock (replaceable in tests).
+    start: Start of the run.
+    last: Time of the last line.
+    INTERVAL: Seconds between two lines.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    log: logging.Logger,
+    total: int,
+    total_bytes: int,
+    clock: Callable[[], float] = monotonic,
+)
+
+Start counting.
+
+Args:
+    log: Logger.
+    total: GIF files of the run.
+    total_bytes: Their bytes.
+    clock: Monotonic clock.
+~~~
+
+**`begin`**
+
+~~~text
+begin(self, path: str) -> bool
+
+Note the GIF that is checked next; log a line if it is time.
+
+Args:
+    path: First name of the GIF.
+
+Returns:
+    True if a line was logged.
+~~~
+
+**`end`**
+
+~~~text
+end(self, size: int, freed: int) -> None
+
+Count a finished GIF.
+
+Args:
+    size: Its bytes (read for the check).
+    freed: Bytes freed by it (0 if it was skipped).
+~~~
+
+**`duration`**
+
+~~~text
+duration(seconds: float) -> str
+
+Format a duration.
+
+Args:
+    seconds: Seconds.
+
+Returns:
+    ``H:MM:SS``.
+~~~
+
 ### `GifCommitter` (`mediatools.gifs.committer`) {.unnumbered}
 
 ~~~text
@@ -9140,7 +9225,7 @@ Args:
 **`other_names`**
 
 ~~~text
-other_names(root: str, steps: list[Step]) -> None
+other_names(root: str, steps: list[Step], log: logging.Logger | None = None) -> None
 
 Find the further names of GIFs whose data has several names.
 
@@ -9150,6 +9235,8 @@ are left out), and fills ``others`` of the affected steps.
 Args:
     root: Tree to search.
     steps: Steps; changed in place.
+    log: Logs a heartbeat every :attr:`CommitProgress.INTERVAL`
+        seconds while the tree is searched (since 1.28.3), or None.
 ~~~
 
 **`write`**
@@ -9186,6 +9273,7 @@ apply(
     steps: list[Step],
     digest: Callable[[str], str],
     done: Callable[[Step], None],
+    progress: CommitProgress | None = None,
 ) -> dict[str, int]
 
 Remove the GIFs of the steps that still match.
@@ -9194,6 +9282,7 @@ Args:
     steps: Steps.
     digest: Function path -> SHA-256 (the GIF is read once more).
     done: Called with every step whose GIF was removed.
+    progress: Logs where the run stands (since 1.28.3), or None.
 
 Returns:
     Counts ``removed``, ``linked``, ``skipped``, ``error`` and ``freed``

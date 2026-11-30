@@ -1972,7 +1972,11 @@ subfolders, hidden ones included):
 
 **Removing the GIFs.** `--commit` stores its plan in
 `<state>/plans/gif-commit_<time>.json` (mode 600), shows the numbers and
-asks `Remove N GIF(s)? [y/N]` (`--yes` skips the question). A GIF whose
+asks `Remove N GIF(s)? [y/N]` (`--yes` skips the question). Then it
+names how many GB it reads and logs a progress line every 5 s (since
+1.28.3): `[done/all] X of Y GB checked, Z GB freed, R MB/s, about
+H:MM:SS left - now: <GIF>`; the GIFs are removed one after the other
+while it runs, not at the end. A GIF whose
 data has further names (hard links, e.g. made by `flatten` in `_flat`) gets
 a hard link to the video with `.mp4` instead of `.gif` for each of them;
 otherwise removing the GIF would free nothing. If such a `.mp4` name is
@@ -2483,6 +2487,7 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
+| `test_release_1283.py` | progress line of the accept step (interval, figures, time left, GIF in work) and the heartbeat of the search for further names |
 | `test_release_1282.py` | read-only databases in folders with `%`, `#`, `?` in the path (rows read, downloader recognised, no file created at a cut-off path), an unreadable database reported, columns without stretch |
 | `test_release_1281.py` | review by job: every job listed, results of its own set (root, `--min-size`), video jobs and missing folders grey, choosing, sorting, the job folder by name, accept with the job's filter, the count of the button |
 | `test_release_1280.py` | review: list per folder (hard links once, stale rows and `medias` folders left out), reject of every name, a foreign video left alone, accept below a folder with a further name in `_flat`, `--reject` not in the shrink form, programs from `.desktop` entries, opener commands, review window and its button |
