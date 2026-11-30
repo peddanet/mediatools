@@ -8760,7 +8760,10 @@ Returns:
 ~~~text
 scan(self, root: str, min_size: int, log: logging.Logger) -> list[Item]
 
-Find the GIFs with their origin and status.
+Find the GIF files with all their names, origin and status.
+
+Several names of one file (hard links) form one item: the file is
+counted, encoded and removed once.
 
 Args:
     root: Tree to search.
@@ -8769,6 +8772,20 @@ Args:
 
 Returns:
     Items, largest first.
+~~~
+
+**`settle`**
+
+~~~text
+settle(items: list[Item]) -> list[Item]
+
+Decide kind and status of each file from its names.
+
+Args:
+    items: Items with their names.
+
+Returns:
+    The items, largest first.
 ~~~
 
 **`_returned`**
@@ -8822,12 +8839,24 @@ Returns:
     file of another size; never for folders of a downloader with a ``medias`` table.
 ~~~
 
+**`_record_all`**
+
+~~~text
+_record_all(self, item: Item, **values) -> None
+
+Write the same row for every name of a GIF file.
+
+Args:
+    item: Scan item.
+    **values: Row values; a true ``video`` becomes each name's ``.mp4`` name.
+~~~
+
 **`_convert_one`**
 
 ~~~text
 _convert_one(self, item: Item) -> tuple[Item, str, str]
 
-Convert one GIF and record the outcome.
+Convert one GIF file once and give every name its ``.mp4`` name.
 
 Args:
     item: Scan item.
@@ -8872,12 +8901,26 @@ Returns:
 ### `Item` (`mediatools.gifs.command`) {.unnumbered}
 
 ~~~text
-One GIF found by the scan.
+One GIF file found by the scan, with all its names (hard links).
 
 Keys:
-    path: Path of the GIF.
-    size: Size in bytes.
-    kind: Downloader of the folder (``medias``, ``campaign``, ``plain``).
+    path: First name in walk order; the video is encoded from it.
+    size: Size in bytes (counted once).
+    kind: ``medias`` if any name lies in such a folder, else ``campaign``
+        if any does, else ``plain``.
+    row: The row that decides the status: a ``converted`` or
+        ``committed`` row of any name, else the row of the first name.
+    names: Every name of the file below the root (``_flat`` excluded).
+~~~
+
+### `Name` (`mediatools.gifs.command`) {.unnumbered}
+
+~~~text
+One name of a GIF file.
+
+Keys:
+    path: Path of the name.
+    kind: Downloader of its folder (``medias``, ``campaign``, ``plain``).
     row: Its row in the folder's ``gifs`` table, or None.
 ~~~
 
@@ -8974,18 +9017,48 @@ Returns:
     (bytes).
 ~~~
 
+**`unchanged`**
+
+~~~text
+unchanged(step: Step, digest: Callable[[str], str]) -> bool
+
+Check that a GIF file is still the one that was converted.
+
+Every name must still be a regular file of the same data, every
+``.mp4`` name a name of the same video, and the data must have the
+recorded size and SHA-256.
+
+Args:
+    step: Step.
+    digest: Function path -> SHA-256.
+
+Returns:
+    True if the step may run.
+~~~
+
 ### `Step` (`mediatools.gifs.committer`) {.unnumbered}
 
 ~~~text
-One GIF to remove.
+One GIF file to remove, with every name the scan found.
 
 Keys:
-    gif: Path of the GIF.
-    video: Path of the video that replaces it.
+    names: The names below the root (``_flat`` excluded); the first is
+        the one the video was encoded from.
     size: GIF size in bytes (as recorded).
     sha256: GIF digest (as recorded).
-    kind: Downloader of the folder (``campaign`` gets a link).
-    others: Further names of the GIF's data (hard links, e.g. in ``_flat``).
+    others: Further names of the GIF's data the scan did not see (hard
+        links, e.g. in ``_flat``).
+~~~
+
+### `StepName` (`mediatools.gifs.committer`) {.unnumbered}
+
+~~~text
+One name of the GIF file to remove.
+
+Keys:
+    gif: Path of the name.
+    video: Its ``.mp4`` name (a hard link of the one video).
+    kind: Downloader of its folder (``campaign`` gets a link).
 ~~~
 
 ### `GifConverter` (`mediatools.gifs.converter`) {.unnumbered}

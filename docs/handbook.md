@@ -1906,6 +1906,15 @@ Results are stored per folder in the table `gifs` of the shrink database
 reason, time. A GIF whose last attempt failed is tried again only when its
 size changed.
 
+**Hard links.** Several names of one GIF file (hard links, e.g. a second
+folder tree that shares the data) are one entry: the report counts the file
+once and names the number of further names, `--convert` encodes it once and
+gives every name its `.mp4` name as a hard link of the one video, and
+`--commit` removes all names together - each by the rule of its own folder
+(see below). Removing only some names would free nothing. If one name lies
+in a folder of the downloader with a `medias` table, the whole file is left
+alone. If the `.mp4` name of any name is taken, the file is not converted.
+
 **Origin of a folder.** Downloaders decide by their own records whether a
 file is already there; a GIF that disappears must not make them fetch it
 again. `mediatools gif` therefore looks at the folder and every parent up to

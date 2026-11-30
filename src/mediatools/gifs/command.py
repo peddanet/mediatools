@@ -5,6 +5,7 @@ import argparse
 import concurrent.futures
 import logging
 import os
+import stat
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -22,20 +23,38 @@ from mediatools.gifs.origin import OriginFinder
 from mediatools.gifs.records import GifRecords
 
 
-class Item(TypedDict):
-    """One GIF found by the scan.
+class Name(TypedDict):
+    """One name of a GIF file.
 
     Keys:
-        path: Path of the GIF.
-        size: Size in bytes.
-        kind: Downloader of the folder (``medias``, ``campaign``, ``plain``).
+        path: Path of the name.
+        kind: Downloader of its folder (``medias``, ``campaign``, ``plain``).
         row: Its row in the folder's ``gifs`` table, or None.
+    """
+
+    path: str
+    kind: str
+    row: dict | None
+
+
+class Item(TypedDict):
+    """One GIF file found by the scan, with all its names (hard links).
+
+    Keys:
+        path: First name in walk order; the video is encoded from it.
+        size: Size in bytes (counted once).
+        kind: ``medias`` if any name lies in such a folder, else ``campaign``
+            if any does, else ``plain``.
+        row: The row that decides the status: a ``converted`` or
+            ``committed`` row of any name, else the row of the first name.
+        names: Every name of the file below the root (``_flat`` excluded).
     """
 
     path: str
     size: int
     kind: str
     row: dict | None
+    names: list[Name]
 
 
 class GifCommand:
@@ -143,7 +162,10 @@ class GifCommand:
         return GifRecords(folder, self.config.db_name())
 
     def scan(self, root: str, min_size: int, log: logging.Logger) -> list[Item]:
-        """Find the GIFs with their origin and status.
+        """Find the GIF files with all their names, origin and status.
+
+        Several names of one file (hard links) form one item: the file is
+        counted, encoded and removed once.
 
         Args:
             root: Tree to search.
@@ -155,34 +177,53 @@ class GifCommand:
         """
         origins = OriginFinder(root)
         walker = TreeWalker()
-        items: list[Item] = []
+        files: dict[tuple[int, int], Item] = {}
         again = 0
         last = time.monotonic()
-        for folder, _dirs, files in walker.walk(root):
+        for folder, _dirs, names in walker.walk(root):
             if time.monotonic() - last > self.PROGRESS_SECONDS:
-                log.info("  ... still looking: %i GIF(s) so far", len(items))
+                log.info("  ... still looking: %i GIF file(s) so far", len(files))
                 last = time.monotonic()
-            names = [n for n in files if n.lower().endswith(".gif")]
-            if not names:
+            gifs = [n for n in names if n.lower().endswith(".gif")]
+            if not gifs:
                 continue
             records = self.records(folder)
             rows = records.all()
             kind = origins.kind(folder)
-            for name in names:
+            for name in gifs:
                 path = os.path.join(folder, name)
-                if os.path.islink(path) or not os.path.isfile(path):
-                    continue
-                size = os.path.getsize(path)
-                if size < min_size:
+                info = os.lstat(path)
+                if not stat.S_ISREG(info.st_mode) or info.st_size < min_size:
                     continue
                 row = rows.get(name)
                 if row and row["status"] == "committed":
                     row = self._returned(records, path, row, log)
                     again += row is not None
-                items.append({"path": path, "size": size, "kind": kind, "row": row})
+                item = files.setdefault((info.st_dev, info.st_ino), {
+                    "path": path, "size": info.st_size, "kind": OriginFinder.PLAIN, "row": None, "names": []})
+                item["names"].append({"path": path, "kind": kind, "row": row})
         if again:
             log.warning("%i GIF(s) were downloaded again after --commit (same content): marked converted "
                         "again, they go with the next --commit; a downloader fetches converted GIFs", again)
+        return self.settle(list(files.values()))
+
+    @staticmethod
+    def settle(items: list[Item]) -> list[Item]:
+        """Decide kind and status of each file from its names.
+
+        Args:
+            items: Items with their names.
+
+        Returns:
+            The items, largest first.
+        """
+        for item in items:
+            kinds = {name["kind"] for name in item["names"]}
+            item["kind"] = next((k for k in (OriginFinder.MEDIAS, OriginFinder.CAMPAIGN) if k in kinds),
+                                OriginFinder.PLAIN)
+            decided = [n["row"] for n in item["names"] if n["row"] and n["row"]["status"] in
+                       ("converted", "committed")]
+            item["row"] = decided[0] if decided else item["names"][0]["row"]
         items.sort(key=lambda item: -item["size"])
         return items
 
@@ -223,11 +264,15 @@ class GifCommand:
             if not group:
                 continue
             status = Counter((i["row"] or {}).get("status") or "new" for i in group)
-            log.info("%s: %i GIF(s), %.1f GB - %s", label, len(group), sum(i["size"] for i in group) / 1e9,
+            log.info("%s: %i GIF file(s), %.1f GB - %s", label, len(group), sum(i["size"] for i in group) / 1e9,
                      ", ".join(f"{name} {count}" for name, count in sorted(status.items())))
+        extra = sum(len(i["names"]) - 1 for i in items)
+        if extra:
+            log.info("  %i further name(s) are hard links of these files: counted once, encoded once, "
+                     "each name gets its .mp4 name on the one video", extra)
         todo = [i for i in items if self.pending(i)]
         size = sum(i["size"] for i in todo)
-        log.info("to convert: %i GIF(s), %.1f GB; estimate: about %.1f GB free after --commit "
+        log.info("to convert: %i GIF file(s), %.1f GB; estimate: about %.1f GB free after --commit "
                  "(videos about %.0f %% of the GIF size, measured on samples)",
                  len(todo), size / 1e9, size * (1 - self.ESTIMATE) / 1e9, self.ESTIMATE * 100)
 
@@ -251,8 +296,22 @@ class GifCommand:
             return False
         return row["size"] != item["size"]
 
+    def _record_all(self, item: Item, **values) -> None:
+        """Write the same row for every name of a GIF file.
+
+        Args:
+            item: Scan item.
+            **values: Row values; a true ``video`` becomes each name's ``.mp4`` name.
+        """
+        for name in item["names"]:
+            folder, base = os.path.split(name["path"])
+            row = dict(values)
+            if row.get("video"):
+                row["video"] = GifRecords.video_name(base)
+            self.records(folder).put(base, **row)
+
     def _convert_one(self, item: Item) -> tuple[Item, str, str]:
-        """Convert one GIF and record the outcome.
+        """Convert one GIF file once and give every name its ``.mp4`` name.
 
         Args:
             item: Scan item.
@@ -260,23 +319,22 @@ class GifCommand:
         Returns:
             ``(item, status, reason)``.
         """
-        folder, name = os.path.split(item["path"])
-        records = self.records(folder)
-        video_name = records.video_name(name)
-        video = os.path.join(folder, video_name)
-        if os.path.lexists(video):
+        video = GifRecords.video_name(item["path"])
+        if any(os.path.lexists(GifRecords.video_name(n["path"])) for n in item["names"]):
             reason = "taken: a file with the video's name exists already"
-            records.put(name, size=item["size"], status="taken", reason=reason)
+            self._record_all(item, size=item["size"], status="taken", reason=reason)
             return item, "taken", reason
-        digest = records.sha256(item["path"])
+        digest = GifRecords.sha256(item["path"])
         ok, reason = self.converter.convert(item["path"], video)
-        if ok:
-            records.put(name, size=item["size"], sha256=digest, video=video_name,
-                        video_size=os.path.getsize(video), status="converted")
-            return item, "converted", ""
-        status = reason.split(":", 1)[0]
-        records.put(name, size=item["size"], sha256=digest, status=status, reason=reason)
-        return item, status, reason
+        if not ok:
+            status = reason.split(":", 1)[0]
+            self._record_all(item, size=item["size"], sha256=digest, status=status, reason=reason)
+            return item, status, reason
+        for name in item["names"][1:]:
+            os.link(video, GifRecords.video_name(name["path"]))
+        self._record_all(item, size=item["size"], sha256=digest, video=True,
+                         video_size=os.path.getsize(video), status="converted")
+        return item, "converted", ""
 
     def convert(self, items: list[Item], jobs: int, log: logging.Logger) -> int:
         """Convert the pending GIFs, several at a time.
@@ -307,8 +365,7 @@ class GifCommand:
                 counts[status] += 1
                 done_bytes += item["size"]
                 if status == "converted":
-                    video = GifRecords.video_name(item["path"])
-                    saved += item["size"] - os.path.getsize(video)
+                    saved += item["size"] - os.path.getsize(GifRecords.video_name(item["path"]))
                 else:
                     log.debug("%s: %s", item["path"], reason)
                 if status == "failed":
@@ -343,19 +400,20 @@ class GifCommand:
             row = item["row"]
             if item["kind"] == OriginFinder.MEDIAS or not row or row["status"] != "converted":
                 continue
-            folder = os.path.dirname(item["path"])
-            steps.append({"gif": item["path"], "video": os.path.join(folder, row["video"]),
-                          "size": row["size"], "sha256": row["sha256"], "kind": item["kind"], "others": []})
+            steps.append({"names": [{"gif": n["path"], "video": GifRecords.video_name(n["path"]),
+                                     "kind": n["kind"]} for n in item["names"]],
+                          "size": row["size"], "sha256": row["sha256"], "others": []})
         if not steps:
             log.info("nothing to commit: no converted GIFs (run --convert first)")
             return 0
         committer = GifCommitter(log)
         committer.other_names(root, steps)
-        links = sum(1 for s in steps if s["kind"] == OriginFinder.CAMPAIGN)
+        names = [n for s in steps for n in s["names"]]
+        links = sum(1 for n in names if n["kind"] == OriginFinder.CAMPAIGN)
         others = sum(len(s["others"]) for s in steps)
-        log.info("plan: %i GIF(s), %.1f GB: %i deleted, %i replaced by a link to the video; %i further "
-                 "name(s) of their data (hard links) get a .mp4 name", len(steps),
-                 sum(s["size"] for s in steps) / 1e9, len(steps) - links, links, others)
+        log.info("plan: %i GIF file(s), %.1f GB, %i name(s): %i deleted, %i replaced by a link to the video; "
+                 "%i further name(s) of their data (hard links, e.g. _flat) get a .mp4 name", len(steps),
+                 sum(s["size"] for s in steps) / 1e9, len(names), len(names) - links, links, others)
         plan = self.data.file("plans", "gif-commit", ".json")
         committer.write(plan, steps)
         log.info("plan stored: %s", plan)
@@ -365,15 +423,17 @@ class GifCommand:
             return 0
 
         def record(step: Step) -> None:
-            """Mark one GIF as committed.
+            """Mark every name of one GIF file as committed.
 
             Args:
                 step: Finished step.
             """
-            folder, name = os.path.split(step["gif"])
-            self.records(folder).set_status(name, "committed")
+            for name in step["names"]:
+                folder, base = os.path.split(name["gif"])
+                self.records(folder).set_status(base, "committed")
 
         result = committer.apply(steps, GifRecords.sha256, record)
-        log.info("done: %i deleted, %i replaced by a link, %i skipped (changed), %i error(s); %.1f GB freed",
+        log.info("done: %i name(s) deleted, %i replaced by a link, %i file(s) skipped (changed), %i error(s); "
+                 "%.1f GB freed",
                  result["removed"], result["linked"], result["skipped"], result["error"], result["freed"] / 1e9)
         return 1 if result["error"] else 0
