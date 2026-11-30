@@ -132,7 +132,7 @@ def test_app_fills_the_shrink_form_and_offers_a_restart(root: tk.Tk, tmp_path: P
     app.updates.version_of = lambda: "9.9.9"
     app.updates.check(background=False)
     root.deiconify()
-    assert app.updates.show(app.notebook)
+    assert app.updates.show(app.tabs["shrink"])
     root.update()
     assert "9.9.9 is installed" in app.updates.text.get()
     app.zoom(1)

@@ -27,22 +27,26 @@ from mediatools.gui.jobdialog import JobDialog
 from mediatools.gui.joblist import JobList
 from mediatools.gui.savingspanel import SavingsPanel
 from mediatools.gui.shrinkpanel import ShrinkPanel
+from mediatools.gui.toolwindow import ToolWindow, ToolWindows
 from mediatools.gui.updatebar import UpdateBar
 from mediatools.shrink.jobregistry import JobEntry
 
 
 class MediaToolsApp:
-    """One window with a tab per task; every command of the command line.
+    """Main window: the shrink monitor; every other command in a window of its own.
 
-    Tabs: *shrink* (dashboard of the running shrink and the queue in the
-    order of processing; the shrink form is in the job dialog opened by
-    *Add* and *Change*, :class:`JobDialog`), one tab per further
-    subcommand, *savings* (freed space per session or day), *config*
-    (editor of ``mediatools.ini``) and *files* (logs, reports, plans).
-    ``status``, ``stop`` and ``reload`` are buttons of the shrink dashboard; ``attach``
-    is replaced by the dashboard. Every command runs as a child process
-    with the same interpreter as the GUI; one command per tab may run at a
-    time, different tabs may run at the same time.
+    Since 1.25.0 the main window is the monitor of the shrink run and its
+    queue (status with progress and the files in work, queue in the order
+    of processing, log; :class:`ShrinkPanel`). *New job...* and the menu
+    *Jobs* open the job dialog for a new shrink job of videos or GIFs
+    (:class:`JobDialog`); every further command has a form in a window of
+    its own (:class:`ToolWindow`), opened from the menus *Jobs*, *Reports*
+    and *Maintenance* (:attr:`ToolWindows.MENUS`); *savings*, *config* and *files* are
+    panels in such windows. Closing such a window only hides it: a command
+    running in it goes on. ``status``, ``stop`` and ``reload`` are buttons
+    of the monitor; ``attach`` is replaced by it. Every command runs as a
+    child process with the same interpreter as the GUI; one command per
+    window may run at a time, different windows may run at the same time.
 
     Since 1.6.0: the shrink tab lists the shrink jobs so far (selecting one
     fills the form, *Continue* runs it); the menu *View* changes the font
@@ -60,9 +64,11 @@ class MediaToolsApp:
         root: Tk main window.
         catalog: Subcommands read from the argument parser.
         forms: Command forms by subcommand.
-        tabs: Tab of each command form by subcommand.
-        consoles: Output panes of all tabs.
-        notebook: The tabs.
+        tabs: Frame of each command form by subcommand (``shrink``: the
+            monitor in the main window).
+        consoles: Output panes of all forms.
+        windows: Window of each further command and panel by name
+            (:class:`ToolWindows`).
         icon: Window icon (kept so Tk does not discard it).
         ask: Confirmation dialog, replaceable in tests.
         appearance: Font size and colour scheme; holds the configuration
@@ -114,19 +120,53 @@ class MediaToolsApp:
                                 ("<Control-KP_Add>", 1), ("<Control-minus>", -1),
                                 ("<Control-KP_Subtract>", -1), ("<Control-0>", 0)):
             root.bind_all(sequence, self._zoom_key(steps))
-        self._menu()
+        self.windows = ToolWindows()
         self.updates = UpdateBar(root, self.restart)
-        self.notebook = ttk.Notebook(root)
-        self.notebook.pack(fill="both", expand=True, padx=6, pady=6)
-        # version line below the tabs, on the right (the title stays "mediatools");
-        # packed after the tabs, it still gets its height: pack hands out the
-        # requested sizes first and only the rest to the expanding tabs
-        ttk.Label(root, text=f"mediatools {VersionInfo().describe()}",
+        self._build(self._monitor_frame(), store, ask, refresh_ms)
+        self._menu()
+        self.appearance.apply()
+        if refresh_ms:
+            root.after(self.UPDATE_SECONDS * 1000, self.check_update)
+            self.appearance.watch()
+
+    def _monitor_frame(self) -> ttk.Frame:
+        """Build the bar with *New job...*, the monitor frame and the version line.
+
+        Returns:
+            The frame that takes the shrink monitor.
+        """
+        header = ttk.Frame(self.root, padding=(6, 6, 6, 0))
+        header.pack(fill="x")
+        ttk.Button(header, text="New job...", style="Accent.TButton",
+                   command=lambda: self.new_shrink("video")).pack(side="left")
+        ttk.Label(header, text="   other jobs, reports and maintenance: menus above").pack(side="left")
+        frame = ttk.Frame(self.root, padding=6)
+        frame.pack(fill="both", expand=True)
+        # version line below the monitor, on the right (the title stays "mediatools");
+        # packed after it, it still gets its height: pack hands out the
+        # requested sizes first and only the rest to the expanding monitor
+        ttk.Label(self.root, text=f"mediatools {VersionInfo().describe()}",
                   padding=(8, 0, 8, 4)).pack(anchor="e")
-        for spec in catalog.commands():
+        return frame
+
+    def _build(self, monitor: ttk.Frame, store: FormStore, ask: Callable[[str, str], bool],
+               refresh_ms: int) -> None:
+        """Build the shrink monitor and a window for every further command and panel.
+
+        Args:
+            monitor: Frame of the monitor in the main window.
+            store: Remembered form values.
+            ask: Confirmation dialog.
+            refresh_ms: Refresh interval of the monitor.
+        """
+        for spec in self.catalog.commands():
             if spec.name in self.PANEL_COMMANDS:
                 continue
-            frame = ttk.Frame(self.notebook, padding=6)
+            if spec.name == "shrink":
+                frame = monitor
+            else:
+                self.windows[spec.name] = ToolWindow(self.root, spec.name, self.window_size(self.root))
+                frame = self.windows[spec.name].body
             panes = ttk.PanedWindow(frame, orient="vertical")
             panes.pack(fill="both", expand=True)
             console = ConsoleView(panes, height=3 if spec.name == "shrink" else 12)
@@ -139,14 +179,11 @@ class MediaToolsApp:
             self.forms[spec.name] = form
             self.tabs[spec.name] = frame
             self.consoles.append(console)
-            self.notebook.add(frame, text=spec.name)
-        self.notebook.add(SavingsPanel(self.notebook).frame, text="savings")
-        self.notebook.add(ConfigPanel(self.notebook).frame, text="config")
-        self.notebook.add(FilesPanel(self.notebook, on_undo=self.undo_plan).frame, text="files")
-        self.appearance.apply()
-        if refresh_ms:
-            root.after(self.UPDATE_SECONDS * 1000, self.check_update)
-            self.appearance.watch()
+        for name, panel in (("savings", SavingsPanel), ("config", ConfigPanel)):
+            self.windows[name] = ToolWindow(self.root, name)
+            panel(self.windows[name].body).frame.pack(fill="both", expand=True)
+        self.windows["files"] = ToolWindow(self.root, "files")
+        FilesPanel(self.windows["files"].body, on_undo=self.undo_plan).frame.pack(fill="both", expand=True)
 
     def _shrink_tab(self, panes: ttk.PanedWindow, spec: CommandSpec, console: ConsoleView,
                     store_ask: tuple[FormStore, Callable[[str, str], bool]],
@@ -177,10 +214,21 @@ class MediaToolsApp:
         self.root.bind("<<TextSize>>", lambda _event: self.root.after_idle(layout), add="+")
         panel.frame.bind("<<StatusHeight>>",
                          lambda _event: self.fit_status(panes, panel.frame))
-        self.jobdialog = JobDialog(self.root, spec, console, parse, store=store_ask[0],
-                                   ask=store_ask[1],
-                                   on_change=panel.joblist.reload)
+        # built once, from __init__ through _build
+        self.jobdialog = JobDialog(  # pylint: disable=attribute-defined-outside-init
+            self.root, spec, console, parse, store=store_ask[0], ask=store_ask[1],
+            on_change=panel.joblist.reload)
         return self.jobdialog.form
+
+    def new_shrink(self, media: str) -> None:
+        """Open the job dialog for a new shrink job of one media class.
+
+        Args:
+            media: ``video`` or ``gif`` (field ``--media`` of the form).
+        """
+        self.jobdialog.open(None, None)
+        if "media" in self.jobdialog.form.variables:
+            self.jobdialog.form.set_value("media", media)
 
     def parse_shrink(self, args: list[str]) -> argparse.Namespace:
         """Parse ``shrink`` arguments with the parser of the command line.
@@ -214,6 +262,20 @@ class MediaToolsApp:
         program.add_separator()
         program.add_command(label="Quit", accelerator="Ctrl+Q", command=self.close)
         menubar.add_cascade(label="mediatools", menu=program)
+        jobs = tk.Menu(menubar, tearoff=False)
+        jobs.add_command(label="Shrink videos...", accelerator="Ctrl+N",
+                         command=lambda: self.new_shrink("video"))
+        jobs.add_command(label="Shrink GIFs...", command=lambda: self.new_shrink("gif"))
+        jobs.add_separator()
+        menus = {"Jobs": jobs}
+        for title in ("Reports", "Maintenance"):
+            menus[title] = tk.Menu(menubar, tearoff=False)
+        for name in self.windows:
+            menus[self.windows.menu_of(name)].add_command(label=f"{name}...",
+                                                          command=functools.partial(self.windows.show, name))
+        for title, menu in menus.items():
+            menubar.add_cascade(label=title, menu=menu)
+        self.root.bind_all("<Control-n>", lambda _event: self.new_shrink("video"))
         view = tk.Menu(menubar, tearoff=False)
         view.add_command(label="Larger text", accelerator="Ctrl++", command=lambda: self.zoom(1))
         view.add_command(label="Smaller text", accelerator="Ctrl+-",
@@ -393,7 +455,7 @@ class MediaToolsApp:
     def check_update(self) -> None:
         """Check for a newly installed release; show the bar a little later."""
         self.updates.check()
-        self.root.after(5000, lambda: self.updates.show(self.notebook))
+        self.root.after(5000, lambda: self.updates.show(self.tabs["shrink"]))
         self.root.after(self.UPDATE_SECONDS * 1000, self.check_update)
 
     def restart(self) -> bool:
@@ -424,7 +486,7 @@ class MediaToolsApp:
         if form is None or form.spec.option("--undo") is None:
             return
         form.set_value("undo", plan)
-        self.notebook.select(self.tabs["flatten"])
+        self.windows.show("flatten")
 
     def running(self) -> list[ConsoleView]:
         """Return the panes whose command still runs.

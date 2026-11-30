@@ -365,14 +365,15 @@ with `set_defaults`; `Cli.run` calls it with the directory check, so `Cli` needs
 | `Appearance` | ttk style on `clam`, font scale and scheme `auto`/light/dark (`[gui]`), follows the desktop |
 | `SystemLook` | scheme and accent colour of the desktop from the XDG settings portal (`gdbus`) |
 | `JobList` | list of the shrink jobs with progress, scrollable; selection fills the shrink form; *Remove*, *Remove finished* (`JobRegistry.remove`) |
-| `QueueList` | the shrink queue in the shrink tab: running job first, then the waiting jobs with progress; *Continue*, *Add*, *Change*, *Remove*, *Up*, *Down* (since 1.13.1) |
+| `QueueList` | the shrink queue in the main window: running job first, then the waiting jobs with progress; *Continue*, *Add*, *Change*, *Remove*, *Up*, *Down* (since 1.13.1) |
 | `JobDialog` | window with every job so far (`JobList`) and the shrink form; adds to the queue, changes a waiting job (`ShrinkQueue.replace`) (since 1.13.1) |
 | `UpdateBar` | notices a newer installed release, offers a restart |
-| `MediaToolsApp` | main window: a tab per command, savings, config editor, file browser |
+| `MediaToolsApp` | main window: the shrink monitor, *New job...*, menus *Jobs*, *Reports*, *Maintenance* that open the form or panel windows (since 1.25.0; before: a tab per command) |
+| `ToolWindow`, `ToolWindows` | window of its own for one command form or panel (savings, config editor, file browser), *Close* only hides it and a running command goes on; `ToolWindows` holds them by name and sorts them into the menus (`MENUS`) (since 1.25.0) |
 | `CommandForm`, `ConsoleView` | form of a command; live output with answer line and cancel |
 | `ShrinkPanel`, `SavingsPanel`, `ConfigPanel`, `FilesPanel` | shrink dashboard, savings table, INI editor, data folder browser |
 | `CopyMenu` | right-click menu *Copy* / *Copy all* and Ctrl+C for every label, list and text area of the window (class bindings, installed once by the app; since 1.16.0) |
-| `LogArea` | end of the shrink log in the shrink tab: scrolls both ways, follows new lines only while it shows the end, otherwise keeps the line at its upper edge (since 1.15.4) |
+| `LogArea` | end of the shrink log in the main window: scrolls both ways, follows new lines only while it shows the end, otherwise keeps the line at its upper edge (since 1.15.4) |
 
 The GUI has no function of its own. It runs the command line as child
 processes (`JobRunner`) or makes the same request files (`RunControl`), so
@@ -1036,7 +1037,9 @@ question per archive is "Apply <branch> and release it as <part>? [y/N]"
 6. Document the command in `README.md`, `docs/handbook.md` and here.
 7. Nothing to do for the GUI: its form is read from the new sub-parser.
    Add the name to `CommandCatalog.SKIP` or `MediaToolsApp.PANEL_COMMANDS`
-   only if the command must not get a form of its own.
+   only if the command must not get a form of its own. The form window
+   lands in the menu *Jobs*; `ToolWindows.MENUS` puts it into *Reports*
+   or *Maintenance*.
 
 # Glossary
 
