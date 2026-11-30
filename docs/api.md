@@ -14485,17 +14485,20 @@ Returns:
 ### `MediaToolsApp` (`mediatools.gui.app`) {.unnumbered}
 
 ~~~text
-One window with a tab per task; every command of the command line.
+Main window: the shrink monitor; every other command in a window of its own.
 
-Tabs: *shrink* (dashboard of the running shrink and the queue in the
-order of processing; the shrink form is in the job dialog opened by
-*Add* and *Change*, :class:`JobDialog`), one tab per further
-subcommand, *savings* (freed space per session or day), *config*
-(editor of ``mediatools.ini``) and *files* (logs, reports, plans).
-``status``, ``stop`` and ``reload`` are buttons of the shrink dashboard; ``attach``
-is replaced by the dashboard. Every command runs as a child process
-with the same interpreter as the GUI; one command per tab may run at a
-time, different tabs may run at the same time.
+Since 1.25.0 the main window is the monitor of the shrink run and its
+queue (status with progress and the files in work, queue in the order
+of processing, log; :class:`ShrinkPanel`). *New job...* and the menu
+*Jobs* open the job dialog for a new shrink job of videos or GIFs
+(:class:`JobDialog`); every further command has a form in a window of
+its own (:class:`ToolWindow`), opened from the menus *Jobs*, *Reports*
+and *Maintenance* (:attr:`ToolWindows.MENUS`); *savings*, *config* and *files* are
+panels in such windows. Closing such a window only hides it: a command
+running in it goes on. ``status``, ``stop`` and ``reload`` are buttons
+of the monitor; ``attach`` is replaced by it. Every command runs as a
+child process with the same interpreter as the GUI; one command per
+window may run at a time, different windows may run at the same time.
 
 Since 1.6.0: the shrink tab lists the shrink jobs so far (selecting one
 fills the form, *Continue* runs it); the menu *View* changes the font
@@ -14513,9 +14516,11 @@ Attributes:
     root: Tk main window.
     catalog: Subcommands read from the argument parser.
     forms: Command forms by subcommand.
-    tabs: Tab of each command form by subcommand.
-    consoles: Output panes of all tabs.
-    notebook: The tabs.
+    tabs: Frame of each command form by subcommand (``shrink``: the
+        monitor in the main window).
+    consoles: Output panes of all forms.
+    windows: Window of each further command and panel by name
+        (:class:`ToolWindows`).
     icon: Window icon (kept so Tk does not discard it).
     ask: Confirmation dialog, replaceable in tests.
     appearance: Font size and colour scheme; holds the configuration
@@ -14549,6 +14554,37 @@ Args:
     config: Configuration file; the default file if None.
 ~~~
 
+**`_monitor_frame`**
+
+~~~text
+_monitor_frame(self) -> ttk.Frame
+
+Build the bar with *New job...*, the monitor frame and the version line.
+
+Returns:
+    The frame that takes the shrink monitor.
+~~~
+
+**`_build`**
+
+~~~text
+_build(
+    self,
+    monitor: ttk.Frame,
+    store: FormStore,
+    ask: Callable[[str, str], bool],
+    refresh_ms: int,
+) -> None
+
+Build the shrink monitor and a window for every further command and panel.
+
+Args:
+    monitor: Frame of the monitor in the main window.
+    store: Remembered form values.
+    ask: Confirmation dialog.
+    refresh_ms: Refresh interval of the monitor.
+~~~
+
 **`_shrink_tab`**
 
 ~~~text
@@ -14572,6 +14608,17 @@ Args:
 
 Returns:
     The shrink form (in :attr:`jobdialog`).
+~~~
+
+**`new_shrink`**
+
+~~~text
+new_shrink(self, media: str) -> None
+
+Open the job dialog for a new shrink job of one media class.
+
+Args:
+    media: ``video`` or ``gif`` (field ``--media`` of the form).
 ~~~
 
 **`parse_shrink`**
@@ -17501,6 +17548,99 @@ Return the preferred accent colour.
 
 Returns:
     Colour as ``#rrggbb``, or None if unset or unavailable.
+~~~
+
+### `ToolWindow` (`mediatools.gui.toolwindow`) {.unnumbered}
+
+~~~text
+Separate window that holds the form or panel of one command.
+
+The window is built hidden when the main window starts and shown by a
+menu entry. Closing it only hides it: a command running in it goes on,
+and the window shows its output again when it is opened once more.
+
+Attributes:
+    name: Command or panel name, shown in the title.
+    window: The window (a Tk Toplevel).
+    body: Frame that holds the form or panel.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, master: tk.Misc, name: str, size: str = '1100x760') -> None
+
+Build the window hidden.
+
+Args:
+    master: Main window.
+    name: Command or panel name.
+    size: Start size ``WxH``.
+~~~
+
+**`show`**
+
+~~~text
+show(self) -> None
+
+Show the window in front of the others.
+~~~
+
+**`hide`**
+
+~~~text
+hide(self) -> None
+
+Hide the window; a command running in it goes on.
+~~~
+
+**`shown`**
+
+~~~text
+shown(self) -> bool
+
+Tell whether the window is visible.
+
+Returns:
+    True if it is shown.
+~~~
+
+### `ToolWindows` (`mediatools.gui.toolwindow`) {.unnumbered}
+
+~~~text
+The windows of the commands and panels by name, sorted into menus.
+
+Attributes:
+    MENUS: Commands and panels by menu; every other command is in *Jobs*.
+~~~
+
+**`menu_of`**
+
+~~~text
+menu_of(cls, name: str) -> str
+
+Name the menu that opens the window of a command or panel.
+
+Args:
+    name: Command or panel name.
+
+Returns:
+    ``Reports``, ``Maintenance`` or ``Jobs`` (every other command,
+    also one added later).
+~~~
+
+**`show`**
+
+~~~text
+show(self, name: str) -> bool
+
+Show the window of a command or panel.
+
+Args:
+    name: Command or panel name.
+
+Returns:
+    False if there is no such window.
 ~~~
 
 ### `UpdateBar` (`mediatools.gui.updatebar`) {.unnumbered}

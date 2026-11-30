@@ -5,6 +5,16 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+- GUI: the main window is the monitor of the shrink run and its queue; the
+  row of tabs is gone. *New job...* and the new menu *Jobs* (*Shrink
+  videos...*, Ctrl+N, *Shrink GIFs...*) open the job dialog with `--media`
+  set. Every further command and the panels savings, config and files open
+  in a window of their own from the menus *Jobs*, *Reports* and
+  *Maintenance*; *Close* only hides such a window, a command running in it
+  goes on. Command line, job dialog and the behaviour of shrink are
+  unchanged.
+
 ## [1.24.0] - 2026-11-30
 
 ### Added

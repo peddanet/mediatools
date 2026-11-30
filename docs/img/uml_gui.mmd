@@ -6,7 +6,7 @@ classDiagram
     +forms
     +tabs
     +consoles
-    +notebook
+    +windows
     +icon
     +ask
     +appearance
@@ -14,7 +14,10 @@ classDiagram
     +restarter
     +jobdialog
     +init(root, catalog, store, ask, refresh_ms, config)
+    -_monitor_frame()
+    -_build(monitor, store, ask, refresh_ms)
     -_shrink_tab(panes, spec, console, store_ask, refresh_ms)
+    +new_shrink(media)
     +parse_shrink(args)
     +open_job_dialog(position, args)
     -_menu()
@@ -389,6 +392,20 @@ classDiagram
     +scheme()
     +accent()
   }
+  class ToolWindow {
+    +name
+    +window
+    +body
+    +init(master, name, size)
+    +show()
+    +hide()
+    +shown()
+  }
+  class ToolWindows {
+    +MENUS
+    +menu_of(name)
+    +show(name)
+  }
   class UpdateBar {
     +frame
     +text
@@ -403,16 +420,18 @@ classDiagram
   MediaToolsApp --> CommandCatalog
   MediaToolsApp --> CommandForm
   MediaToolsApp ..> CommandSpec
-  MediaToolsApp --> ConfigPanel
+  MediaToolsApp ..> ConfigPanel
   MediaToolsApp --> ConsoleView
   MediaToolsApp --> CopyMenu
   MediaToolsApp --> DesktopEntry
-  MediaToolsApp --> FilesPanel
+  MediaToolsApp ..> FilesPanel
   MediaToolsApp --> FormStore
   MediaToolsApp ..> JobDialog
   MediaToolsApp ..> JobList
-  MediaToolsApp --> SavingsPanel
+  MediaToolsApp ..> SavingsPanel
   MediaToolsApp ..> ShrinkPanel
+  MediaToolsApp ..> ToolWindow
+  MediaToolsApp --> ToolWindows
   MediaToolsApp --> UpdateBar
   Appearance --> SystemLook
   CommandCatalog ..> CommandSpec
