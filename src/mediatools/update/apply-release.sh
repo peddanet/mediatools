@@ -295,7 +295,23 @@ for line in "${FOUND[@]}"; do
       || stop "$bpath on $base differs from the base of the patch"
   done < <(sed -n 's/^blob=//p' "$infofile")
   if git rev-parse --quiet --verify "refs/heads/$branch" >/dev/null; then
-    stop "branch $branch exists already - delete it: git branch -D $branch"
+    # left over by an earlier run of this archive whose release failed
+    # (e.g. a check on GitHub): based on $base and holding exactly the result
+    # tree of the patch - nothing on it is lost when it goes
+    want="$(patch_info "$infofile" tree)"
+    if [ -n "$want" ] && [ "$(git rev-parse "$branch^{tree}")" = "$want" ] \
+       && git merge-base --is-ancestor "$base" "$branch"; then
+      note "branch $branch is left over from an earlier run of this archive (same result tree)"
+      if [ "$YES" -eq 0 ]; then
+        attention "Delete the left-over branch $branch and apply again?"
+        read -r -p "  Delete the left-over branch $branch and apply again? [y/N] " answer || answer=""
+        [[ "$answer" =~ ^[yYjJ]$ ]] || stop "branch $branch exists already - delete it: git branch -D $branch"
+      fi
+      info "deleted left-over branch $branch (was $(git rev-parse --short "$branch"))"
+      git branch --quiet -D "$branch"
+    else
+      stop "branch $branch exists already with other changes than this archive - check it: git branch -D $branch"
+    fi
   fi
   git switch --quiet -c "$branch" "$base"
   if ! git am --quiet "$(dirname "$infofile")"/*.patch; then

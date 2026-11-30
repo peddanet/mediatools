@@ -5,7 +5,11 @@ import contextlib
 import os
 import re
 import subprocess  # nosec B404 - runs ffmpeg/ffprobe with argument lists, never a shell
+import tempfile
 import threading
+from collections.abc import Callable
+
+Progress = Callable[[float], None]
 
 
 class GifConverter:
@@ -81,6 +85,54 @@ class GifConverter:
                 with self._lock:
                     self._procs.discard(proc)
         return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+    def _run_progress(self, cmd: list[str], total: int, report: Progress) -> subprocess.CompletedProcess:
+        """Run ffmpeg with ``-progress pipe:1`` and report the share of frames written.
+
+        Args:
+            cmd: Argument list; ffmpeg writes ``frame=N`` lines to stdout.
+            total: Frames expected (packets of the GIF); 0 reports nothing.
+            report: Called with the encoded share (0..1) of the frames.
+
+        Returns:
+            The finished process (stderr as text, stdout empty).
+
+        Raises:
+            subprocess.TimeoutExpired: If ffmpeg runs longer than :attr:`timeout`.
+        """
+        if self.stopped():
+            return subprocess.CompletedProcess(cmd, -9, "", "aborted")
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as err, \
+                subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err,  # nosec B603
+                                 stdin=subprocess.DEVNULL, text=True, start_new_session=True) as proc:
+            with self._lock:
+                self._procs.add(proc)
+                late = self.aborted
+            if late:
+                proc.kill()
+            expired = threading.Event()
+
+            def expire() -> None:
+                expired.set()
+                proc.kill()
+
+            watchdog = threading.Timer(self.timeout, expire)
+            watchdog.start()
+            try:
+                for line in proc.stdout or ():
+                    value = line[6:].strip() if line.startswith("frame=") else ""
+                    if total and value.isdigit():
+                        report(min(int(value) / total, 1.0))
+                proc.wait()
+            finally:
+                watchdog.cancel()
+                with self._lock:
+                    self._procs.discard(proc)
+            if expired.is_set():
+                raise subprocess.TimeoutExpired(cmd, self.timeout)
+            err.seek(0)
+            text = err.read()
+        return subprocess.CompletedProcess(cmd, proc.returncode, "", text)
 
     def stopped(self) -> bool:
         """Tell whether :meth:`abort` was called.
@@ -178,25 +230,33 @@ class GifConverter:
                 "transparent: MP4 video cannot keep transparent pixels"
         return ""
 
-    def _encode(self, gif: str, tmp: str) -> str:
+    def _encode(self, gif: str, tmp: str, report: Progress) -> str:
         """Encode to ``tmp`` and check the result.
+
+        Progress: the encode covers 5-80 % (frames written of the GIF's
+        packets), the frame count of the GIF 90 %, that of the video 100 %.
 
         Args:
             gif: Source GIF.
             tmp: Temporary video path.
+            report: Called with the done share (0..1) of the whole conversion.
 
         Returns:
             "" if the video passed every check, else the reason.
         """
-        result = self._run([self.ffmpeg, "-nostdin", "-y", "-hide_banner", "-v", "error", "-i", gif,
-                            "-map", "0:v:0", "-an", "-vf", self.PAD, "-fps_mode", "passthrough",
-                            "-movflags", "+faststart", *self.CODEC, "-f", "mp4", tmp])
+        result = self._run_progress([self.ffmpeg, "-nostdin", "-y", "-hide_banner", "-v", "error",
+                                     "-progress", "pipe:1", "-nostats", "-i", gif,
+                                     "-map", "0:v:0", "-an", "-vf", self.PAD, "-fps_mode", "passthrough",
+                                     "-movflags", "+faststart", *self.CODEC, "-f", "mp4", tmp],
+                                    self.packets(gif), lambda share: report(0.05 + 0.75 * share))
         if self.stopped():
             return "interrupted: stopped by the user"
         if result.returncode != 0 or not os.path.exists(tmp):
             last = (result.stderr.strip().splitlines() or ["no output"])[-1]
             return f"failed: ffmpeg: {last[:160]}"
+        report(0.8)
         want = self.decoded_frames(gif)
+        report(0.9)
         got = self.decoded_frames(tmp)
         if self.stopped():
             return "interrupted: stopped by the user"
@@ -207,7 +267,7 @@ class GifConverter:
             return f"larger: video not smaller than the GIF ({before / 1e6:.1f} MB -> {after / 1e6:.1f} MB)"
         return ""
 
-    def convert(self, gif: str, target: str) -> tuple[bool, str]:
+    def convert(self, gif: str, target: str, on_progress: Progress | None = None) -> tuple[bool, str]:
         """Encode a GIF and keep the video only if it passes every check.
 
         The video is written to a temporary name next to ``target`` and
@@ -216,6 +276,8 @@ class GifConverter:
         Args:
             gif: Source GIF.
             target: Path of the video (``x.mp4``).
+            on_progress: Called with the done share (0..1) while the GIF is
+                checked, encoded and its video checked; None reports nothing.
 
         Returns:
             ``(True, "")`` or ``(False, reason)``; the reason starts with
@@ -223,7 +285,11 @@ class GifConverter:
         """
         tmp = os.path.join(os.path.dirname(target), f".{os.path.basename(target)}.gifconv-{os.getpid()}")
         try:
-            reason = self.refusal(gif) or self._encode(gif, tmp)
+            report = on_progress or (lambda _share: None)
+            reason = self.refusal(gif)
+            if not reason:
+                report(0.05)
+                reason = self._encode(gif, tmp, report)
             if reason:
                 return False, reason
             os.replace(tmp, target)

@@ -47,6 +47,7 @@ classDiagram
     +timeout
     +init(ffmpeg, ffprobe, timeout)
     -_run(cmd)
+    -_run_progress(cmd, total, report)
     +stopped()
     +abort()
     +packets(path)
@@ -54,8 +55,8 @@ classDiagram
     +dimensions(path)
     +transparent(path)
     +refusal(gif)
-    -_encode(gif, tmp)
-    +convert(gif, target)
+    -_encode(gif, tmp, report)
+    +convert(gif, target, on_progress)
   }
   class OriginFinder {
     +root

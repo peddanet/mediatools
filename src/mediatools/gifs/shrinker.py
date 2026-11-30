@@ -55,13 +55,14 @@ class GifEncoder:
         Args:
             src: The GIF.
             dst: The video to write (``x.mp4``).
-            on_progress: Called with 1.0 when done (GIF encodes are short).
+            on_progress: Called with the done share (0..1) of the GIF: checks,
+                encode (frames written) and the checks of the video.
 
         Returns:
             True if the video passed every check.
         """
         self.failure = ""
-        ok, reason = self.converter.convert(src, dst)
+        ok, reason = self.converter.convert(src, dst, on_progress)
         self.failure = reason
         if on_progress is not None:
             on_progress(1.0)
