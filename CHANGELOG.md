@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.23.1] - 2026-11-30
+
 ### Fixed
 - A remembered GIF job (`shrink --media gif`) is continued as a GIF run: the
   job chooser of `mediatools shrink`, the job list and *Change* of the GUI
