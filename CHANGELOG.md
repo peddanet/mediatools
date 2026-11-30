@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.3] - 2026-11-30
+
 ### Fixed
 - The accept step (`shrink --media gif --accept`, `gif --commit`, the
   review's *Accept folder* and *Accept job...*) printed nothing between its
