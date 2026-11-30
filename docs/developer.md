@@ -994,7 +994,7 @@ mediatools update -y         # no questions
 |---|---|
 | 1 newer release | installed release (`~/.local/bin/mediatools --version`, else the caller's version) against the newest tag of the repository (`git ls-remote`); newer: `./install.sh vX.Y.Z` of the clone, or without a clone pip into the venv of the running program (`MEDIATOOLS_VENV`); then `mediatools reload` |
 | 2 inventory | `mediatools-feature-<name>.tar.gz` / `mediatools-hotfix-<name>.tar.gz` in `~/Downloads` (`--downloads DIR`), newest copy per archive, named by the `branch` in its `patch.info` (so browser copies `... (1).tar.gz` or `...1.tar.gz` count as the same archive); versioned archives of released versions are shown as *released*, older copies and files with the same content as a newer one as *old copy*, files with the same content as an archive in the releases folder as *applied* (never offered again), all removed at the end; versioned archives above the installed release are *refused* (format before 1.14.0) |
-| 2 per archive | `patch.info` read; question; `base` branch fast-forwarded to `origin`, its tree (or the listed blobs) compared with `base_tree` (or the "before" blobs); an existing `<branch>` that contains `<base>` and has exactly the `tree` of `patch.info` is left over from an earlier run whose release failed and is deleted (asked without `-y`, since 1.24.0), any other existing `<branch>` stops the run; `git switch -c <branch> <base>`; `git am`; result compared with `tree` (or the "after" blobs); `tools/release.sh <part> -m <message> --yes`, for `release=none` `--merge-only --yes`; archive to the releases folder |
+| 2 per archive | `patch.info` read; question; `base` branch fast-forwarded to `origin`, its tree (or the listed blobs) compared with `base_tree` (or the "before" blobs); an existing `<branch>` that contains `<base>` and has exactly the `tree` of `patch.info` is left over from an earlier run whose release failed and is deleted (asked without `-y`, since 1.24.0), any other existing `<branch>` stops the run; with `version=` in `patch.info` the newest tag on `origin/main` plus the part must give that release, else the run stops (since 1.26.0); `git switch -c <branch> <base>`; `git am`; result compared with `tree` (or the "after" blobs); `tools/release.sh <part> -m <message> --yes`, for `release=none` `--merge-only --yes`; archive to the releases folder |
 | end | archives with `release=none` are applied one after the other; the run ends after the first archive that releases, because the next one is built on its result |
 
 `patch.info` (written by the delivering side, `key=value`):
@@ -1006,6 +1006,7 @@ base_tree=<tree hash of base>    or one line per file: blob=<path> <before> <aft
 tree=<tree hash after git am>
 release=minor                    patch | minor | major | none
 message=<one-line release message>
+version=1.26.0                   optional: the release it is built for (since 1.26.0)
 ~~~
 
 `mediatools update` adds `-y` itself when `[update] yes = yes` is set in the

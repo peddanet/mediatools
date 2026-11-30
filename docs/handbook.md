@@ -221,7 +221,12 @@ the same archive - its release failed, for example because a check on
 GitHub could not install a package - is deleted before the archive is
 applied again (asked once without `-y`), provided it holds exactly the
 result tree of the archive; a branch of that name with other changes still
-stops the run with the command to delete it. The
+stops the run with the command to delete it. Since 1.26.0 an archive
+usually names the release it is built for, in its file name
+(`mediatools-feature-<name>-1.26.0.tar.gz`, a rebuild `...-1.26.0-r2`) and
+as `version=` in its `patch.info`; if the newest tag plus the part of the
+archive gives another release - another release came in between - the run
+stops before anything changes. The
 output has the common look of the developer tools (block titles, `✔ PASS`
 / `✘ FAIL` / `– SKIP` lines, colours in the terminal only; the log file
 holds plain text). Details: `docs/developer.md`, "Applying delivered patch
