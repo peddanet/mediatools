@@ -21,7 +21,8 @@ class JobEntry:
     Attributes:
         spec: Root and filters.
         settings: Settings of the last run: ``crf``, ``preset``, ``order``,
-            ``jobs``, ``threads``, ``retry_failed``, ``keep_copies``.
+            ``jobs``, ``threads``, ``retry_failed``, ``keep_copies``; a GIF run
+            also ``media`` (``gif``) and ``codec``.
         last: Time of the last activity, ``YYYY-MM-DD HH:MM``.
         todo_bytes: Source bytes still to encode (as of the last plan, minus
             the files finished since); -1 if not planned since 1.6.0 (job
@@ -54,14 +55,19 @@ class JobEntry:
         """Return the arguments of ``mediatools`` that continue this job.
 
         Returns:
-            ``["shrink", root, --crf ..., filters ...]``.
+            ``["shrink", root, --crf ..., filters ...]``; a GIF run
+            (setting ``media`` = ``gif``) gets ``--media gif`` instead of
+            ``--crf``/``--preset``.
         """
         args = ["shrink", self.spec.root]
+        gif = self.settings.get("media") == "gif"
+        if gif:
+            args += ["--media", "gif"]          # GIF runs have no crf or preset of their own
         crf = self.settings.get("crf")
-        if crf not in (None, 28):
+        if crf not in (None, 28) and not gif:
             args += ["--crf", str(crf)]
         preset = self.settings.get("preset")
-        if preset not in (None, "medium"):
+        if preset not in (None, "medium") and not gif:
             args += ["--preset", str(preset)]
         order = self.settings.get("order")
         if order not in (None, "largest"):
@@ -181,7 +187,7 @@ class JobRegistry:
                             found = (JobSpec.from_dict(data),
                                      {key: data.get(key) for key in
                                       ("crf", "preset", "order", "jobs", "threads",
-                                       "retry_failed", "keep_copies")
+                                       "retry_failed", "keep_copies", "media", "codec")
                                       if key in data})
                         except (ValueError, KeyError, TypeError):
                             continue
@@ -332,5 +338,18 @@ class JobRegistry:
         todo = f"{entry.todo_bytes / gib:7.1f} GiB to go" if entry.planned else "to go: ?"
         return (f"{entry.last:<16}  {entry.gauge()} {entry.progress()}  "
                 f"{entry.read / gib:7.1f} GiB done, {todo}  "
-                f"crf {entry.settings.get('crf', 28)} {entry.settings.get('preset') or 'medium'}"
-                f"  {entry.spec.label()}")
+                f"{JobRegistry.encoding(entry.settings)}  {entry.spec.label()}")
+
+    @staticmethod
+    def encoding(settings: dict[str, object]) -> str:
+        """Name the encoding of a job briefly.
+
+        Args:
+            settings: Settings of the job.
+
+        Returns:
+            ``crf 28 medium`` for videos, the codec label (``AV1 4:2:0 CRF 30``) for GIFs.
+        """
+        if settings.get("media") == "gif":
+            return str(settings.get("codec") or "GIF to AV1")
+        return f"crf {settings.get('crf', 28)} {settings.get('preset') or 'medium'}"
