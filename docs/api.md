@@ -2972,6 +2972,25 @@ Args:
     name: Database file name; :attr:`NAME` if None.
 ~~~
 
+**`readonly_uri`**
+
+~~~text
+readonly_uri(path: str) -> str
+
+Return the SQLite URI that opens a file read-only.
+
+The path is percent-encoded: a bare ``file:<path>?mode=ro`` breaks
+on ``%`` (decoded as an escape: "unable to open database file") and
+on ``#`` or ``?`` (SQLite cuts the path there, opens - and may
+create - another file, without ``mode=ro``) (fixed in 1.28.2).
+
+Args:
+    path: Database file.
+
+Returns:
+    ``file:///...?mode=ro``, for ``sqlite3.connect(..., uri=True)``.
+~~~
+
 **`mtime_text`**
 
 ~~~text
@@ -9733,6 +9752,7 @@ Attributes:
     folders: Folders with waiting GIFs (empty if none or not looked at).
     left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
     note: Why the job cannot be reviewed (``video job``, ``folder missing``), or empty.
+    unreadable: Folders whose database could not be read (since 1.28.2).
 ~~~
 
 **`gif`**
@@ -9768,6 +9788,7 @@ __init__(
     folders: list[ReviewFolder] = <factory>,
     left_alone: int = 0,
     note: str = '',
+    unreadable: list[str] = <factory>,
 ) -> None
 
 Initialize self.  See help(type(self)) for accurate signature.
@@ -9857,6 +9878,22 @@ Args:
 
 Returns:
     The same item.
+~~~
+
+**`report`**
+
+~~~text
+report(items: list[JobResults], path: str) -> int
+
+Write the folders whose database could not be read, one per line.
+
+Args:
+    items: Loaded jobs.
+    path: Report file (created with mode 600; nothing is written
+        when every database was read).
+
+Returns:
+    Number of such folders (each once).
 ~~~
 
 **`total`**
@@ -9982,6 +10019,8 @@ Attributes:
     db_name: File name of the shrink databases.
     min_size: Smallest GIF size of the job in bytes (0: all).
     left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
+    unreadable: Folders whose database could not be read (since
+        1.28.2: listed and reported instead of ending the whole load).
     HEARTBEAT: Seconds between two calls of the heartbeat.
 ~~~
 
@@ -17828,6 +17867,23 @@ Args:
 
 Returns:
     The list.
+~~~
+
+**`_scrolled`**
+
+~~~text
+_scrolled(box: ttk.Frame, tree: ttk.Treeview) -> None
+
+Place a list with a vertical and a horizontal scroll bar.
+
+Every column keeps the width it is dragged to (no column stretches
+to fill the rest - that made the first column impossible to narrow
+and squeezed the others, fixed in 1.28.2); a wider content scrolls
+sideways.
+
+Args:
+    box: Frame of the list.
+    tree: The list (a child of ``box``).
 ~~~
 
 **`_resulttree`**

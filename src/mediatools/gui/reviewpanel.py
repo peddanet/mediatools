@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from tkinter import ttk
 
 from mediatools.core.config import Config
+from mediatools.core.datadir import DataDir
 from mediatools.gifs.reviewjobs import JobResults, ReviewJobs
 from mediatools.gifs.reviewlist import ReviewFolder
 from mediatools.gui.consoleview import ConsoleView
@@ -117,16 +118,38 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         """
         box = ttk.Frame(panes)
         jobs = ttk.Treeview(box, columns=("last", "kind", "waiting"), selectmode="browse", height=8)
-        for column, text, width in (("#0", "job folder", 220), ("last", "last run", 120),
-                                    ("kind", "kind", 50), ("waiting", "waiting", 70)):
+        for column, text, width in (("#0", "job folder", 300), ("last", "last run", 130),
+                                    ("kind", "kind", 60), ("waiting", "waiting", 90)):
             jobs.heading(column, text=text)
-            jobs.column(column, width=width, stretch=column == "#0",
+            jobs.column(column, width=width, minwidth=40, stretch=False,
                         anchor="e" if column == "waiting" else "w")
         jobs.tag_configure("off", foreground=ttk.Style().lookup("Hint.TLabel", "foreground") or "grey")
         jobs.bind("<<TreeviewSelect>>", lambda _event: self.choose())
-        jobs.pack(fill="both", expand=True)
+        self._scrolled(box, jobs)
         panes.add(box, weight=2)
         return jobs
+
+    @staticmethod
+    def _scrolled(box: ttk.Frame, tree: ttk.Treeview) -> None:
+        """Place a list with a vertical and a horizontal scroll bar.
+
+        Every column keeps the width it is dragged to (no column stretches
+        to fill the rest - that made the first column impossible to narrow
+        and squeezed the others, fixed in 1.28.2); a wider content scrolls
+        sideways.
+
+        Args:
+            box: Frame of the list.
+            tree: The list (a child of ``box``).
+        """
+        down = ttk.Scrollbar(box, orient="vertical", command=tree.yview)
+        across = ttk.Scrollbar(box, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=down.set, xscrollcommand=across.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        down.grid(row=0, column=1, sticky="ns")
+        across.grid(row=1, column=0, sticky="we")
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
 
     def _resulttree(self, panes: ttk.PanedWindow) -> ttk.Treeview:
         """Build the list of the waiting GIFs.
@@ -139,16 +162,13 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         """
         box = ttk.Frame(panes)
         tree = ttk.Treeview(box, columns=("gifs", "gif", "video", "accept"), selectmode="extended")
-        for column, text, width in (("#0", "folder / file", 320), ("gifs", "GIFs", 60),
-                                    ("gif", "GIF", 90), ("video", "video", 90),
-                                    ("accept", "at accept", 80)):
+        for column, text, width in (("#0", "folder / file", 420), ("gifs", "GIFs", 70),
+                                    ("gif", "GIF", 100), ("video", "video", 100),
+                                    ("accept", "at accept", 90)):
             tree.heading(column, text=text, command=functools.partial(self.sort, column))
-            tree.column(column, width=width, stretch=column == "#0",
+            tree.column(column, width=width, minwidth=40, stretch=False,
                         anchor="w" if column in ("#0", "accept") else "e")
-        scroll = ttk.Scrollbar(box, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scroll.set)
-        tree.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="left", fill="y")
+        self._scrolled(box, tree)
         panes.add(box, weight=5)
         return tree
 
@@ -229,7 +249,11 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         total = ReviewJobs.total(list(self.results.values()))
         self.hooks.counted(total)
         jobs = sum(1 for item in self.results.values() if item.reviewable)
-        self.summary.set(f"{total} GIF(s) wait for review in {jobs} job(s)")
+        report = DataDir().file("reports", "review-unreadable", ".txt")
+        unreadable = ReviewJobs.report(list(self.results.values()), report)
+        self.summary.set(f"{total} GIF(s) wait for review in {jobs} job(s)"
+                         + (f" · {unreadable} folder database(s) could not be read - list: {report}"
+                            if unreadable else ""))
         keep = self.chosen if self.chosen in self.results and self.results[self.chosen].reviewable else ""
         first = keep or next((key for key, item in self.results.items() if item.reviewable), "")
         self.chosen = first

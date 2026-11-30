@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import stat
 import time
 from collections.abc import Callable
@@ -74,6 +75,8 @@ class ReviewList:
         db_name: File name of the shrink databases.
         min_size: Smallest GIF size of the job in bytes (0: all).
         left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
+        unreadable: Folders whose database could not be read (since
+            1.28.2: listed and reported instead of ending the whole load).
         HEARTBEAT: Seconds between two calls of the heartbeat.
     """
 
@@ -91,6 +94,7 @@ class ReviewList:
         self.db_name = db_name
         self.min_size = min_size
         self.left_alone = 0
+        self.unreadable: list[str] = []
 
     def load(self, heartbeat: Callable[[int], None] | None = None) -> list[ReviewFolder]:
         """Walk the collection and read every folder database.
@@ -106,6 +110,7 @@ class ReviewList:
         seen: set[tuple[int, int]] = set()
         result: list[ReviewFolder] = []
         self.left_alone = 0
+        self.unreadable = []
         last, looked = time.monotonic(), 0
         for folder, _dirs, names in TreeWalker().walk(self.root):
             looked += 1
@@ -114,8 +119,12 @@ class ReviewList:
                 last = time.monotonic()
             if self.db_name not in names:
                 continue
-            rows = [row for row in GifRecords(folder, self.db_name).all().values()
-                    if row["status"] == "converted" and (row["size"] or 0) >= self.min_size]
+            try:
+                rows = [row for row in GifRecords(folder, self.db_name).all().values()
+                        if row["status"] == "converted" and (row["size"] or 0) >= self.min_size]
+            except sqlite3.Error:
+                self.unreadable.append(folder)
+                continue
             if not rows:
                 continue
             kind = origins.kind(folder)
