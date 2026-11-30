@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.2] - 2026-11-30
+
 ### Fixed
 - Databases opened read-only (the GIF rows of a folder, the downloader
   databases that decide what `--accept` does) are addressed by a
