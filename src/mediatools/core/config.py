@@ -50,6 +50,9 @@ jobs = 1
 # as fast at nearly the same quality (measure with bench-encode.py first);
 # slower compresses more. Default medium.
 preset = medium
+# GIFs converted at the same time by "shrink --media gif" when --jobs is not
+# given; empty = a quarter of the CPU threads.
+gif_jobs =
 
 [broken]
 # Database of a downloader, relative to a unit folder (e.g.

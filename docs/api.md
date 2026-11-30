@@ -6752,6 +6752,17 @@ Returns:
     See :meth:`run`.
 ~~~
 
+**`mode_text`**
+
+~~~text
+mode_text(self) -> str
+
+Describe what the run does with the originals.
+
+Returns:
+    ``keep copies`` or ``replace originals``.
+~~~
+
 **`settings`**
 
 ~~~text
@@ -8844,10 +8855,10 @@ Returns:
     for folders of a downloader with a ``medias`` table.
 ~~~
 
-**`_record_all`**
+**`record_all`**
 
 ~~~text
-_record_all(self, item: Item, **values) -> None
+record_all(self, item: Item, **values) -> None
 
 Write the same row for every name of a GIF file.
 
@@ -8922,15 +8933,10 @@ Args:
     start: Start of this run (monotonic).
 ~~~
 
-**`_announce`**
+**`announce`**
 
 ~~~text
-_announce(
-    self,
-    items: list[Item],
-    retry_failed: bool,
-    log: logging.Logger,
-) -> list[Item]
+announce(self, items: list[Item], retry_failed: bool, log: logging.Logger) -> list[Item]
 
 Report earlier runs and pick the GIFs of this run.
 
@@ -9544,6 +9550,305 @@ Args:
 
 Returns:
     ``x.mp4``.
+~~~
+
+### `GifEncoder` (`mediatools.gifs.shrinker`) {.unnumbered}
+
+~~~text
+Encoder interface of :class:`Shrinker` around :class:`GifConverter`.
+
+``encode(src, dst)`` writes ``x.mp4`` (``dst``) next to the GIF; the GIF
+stays. :attr:`failure` holds the reason of a refusal (``small: ...``,
+``transparent: ...``, ``larger: ...``, ``failed: ...``, ``interrupted:
+...``).
+
+Attributes:
+    converter: The GIF converter of this slot.
+    failure: Reason of the last refusal, else empty.
+    aborted: True after :meth:`abort`.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, converter: GifConverter | None = None)
+
+Create the slot's converter.
+
+Args:
+    converter: Converter; a new one if None.
+~~~
+
+**`clone`**
+
+~~~text
+clone(self) -> GifEncoder
+
+Return an encoder for another parallel slot.
+
+Returns:
+    A new encoder with its own converter.
+~~~
+
+**`encode`**
+
+~~~text
+encode(
+    self,
+    src: str,
+    dst: str,
+    on_progress: Callable[[float], None] | None = None,
+) -> bool
+
+Convert one GIF.
+
+Args:
+    src: The GIF.
+    dst: The video to write (``x.mp4``).
+    on_progress: Called with 1.0 when done (GIF encodes are short).
+
+Returns:
+    True if the video passed every check.
+~~~
+
+**`abort`**
+
+~~~text
+abort(self) -> None
+
+Stop the running conversion at once (second Ctrl+C, ``stop --now``).
+~~~
+
+### `GifShrinker` (`mediatools.gifs.shrinker`) {.unnumbered}
+
+~~~text
+``mediatools shrink --media gif``: the shrink run with a GIF step.
+
+Everything around the single file is the shrink machinery and behaves
+as for videos: background run, ``attach``, ``status``, ``stop``
+(after the current files) and ``stop --now``, ``reload``, queue, sleep
+lock, progress line with the files in work and the time left, result
+table, ledger and log file. Only planning and the step per file differ:
+
+* planning uses the GIF scan (one entry per file with all hard-linked
+  names, origin per folder, rows of the ``gifs`` table) and skips GIFs
+  converted earlier and - without ``--retry-failed`` - failed ones;
+* each GIF becomes ``x.mp4`` next to it (AV1 4:2:0 CRF 30); the GIF stays
+  until ``shrink --media gif --accept``; every further name gets its
+  ``.mp4`` name as a hard link of the one video;
+* nothing goes into the shrink tables ``files``/``failures``; results
+  go into the ``gifs`` table of the folder.
+
+Attributes:
+    command: The GIF command whose scan and records are used.
+    items: Scan items by the path the video is encoded from.
+    min_size: Smallest GIF size in bytes.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    root: str,
+    logger,
+    opts: ShrinkOptions,
+    command: GifCommand,
+    min_size: int,
+    encoder: GifEncoder | None = None,
+)
+
+Prepare the run.
+
+Args:
+    root: Collection folder.
+    logger: Logger of the run.
+    opts: Shrink options (``jobs``, ``retry_failed``, ``db_name``).
+    command: GIF command (scan, records).
+    min_size: Smallest GIF size in bytes.
+    encoder: GIF encoder; a new one if None.
+~~~
+
+**`plan`**
+
+~~~text
+plan(self) -> list[tuple[str, int]]
+
+Scan the GIFs and list those to convert, largest first.
+
+Returns:
+    ``(path, size)`` pairs.
+~~~
+
+**`mode_text`**
+
+~~~text
+mode_text(self) -> str
+
+Describe what the run does with the GIFs.
+
+Returns:
+    The mode for the first log line.
+~~~
+
+**`_report_plan`**
+
+~~~text
+_report_plan(self, todo: list[tuple[str, int]], total: int, rate: float | None) -> None
+
+Log the size of the plan (the GIF scan has reported the rest).
+
+Args:
+    todo: Planned GIFs.
+    total: Their total size in bytes.
+    rate: Measured speed in source bytes per second, or None.
+~~~
+
+**`settings`**
+
+~~~text
+settings(self) -> dict[str, object]
+
+Return the settings of this run.
+
+Returns:
+    ``media``, ``codec``, ``jobs``, ``retry_failed``.
+~~~
+
+**`_prepare`**
+
+~~~text
+_prepare(self, path: str, size: int) -> tuple[str, ShrinkDatabase] | None
+
+Check one planned GIF.
+
+Args:
+    path: The GIF the video is encoded from.
+    size: Its size when planned.
+
+Returns:
+    ``(x.mp4, database)``, or None if the GIF is gone, changed or
+    an ``.mp4`` name of one of its names is taken.
+~~~
+
+**`_complete`**
+
+~~~text
+_complete(
+    self,
+    path: str,
+    size: int,
+    out: str,
+    database: ShrinkDatabase,
+    ok: bool,
+    length: float | None,
+    took: float,
+    share: int = 1,
+    reason: str = '',
+) -> None
+
+Record the outcome of one GIF.
+
+Args:
+    path: The GIF.
+    size: Its size.
+    out: The video (``x.mp4``).
+    database: Database of its folder (unused: results go to ``gifs``).
+    ok: True if the video passed every check.
+    length: Playing time, or None.
+    took: Wall-clock seconds.
+    share: Encodes that ran at the same time.
+    reason: Why the GIF was not converted, if not ``ok``.
+~~~
+
+**`_broken`**
+
+~~~text
+_broken(self, path: str, size: int) -> bool
+
+GIFs get no trial decode of the video kind.
+
+Args:
+    path: The GIF.
+    size: Its size.
+
+Returns:
+    False.
+~~~
+
+**`_finish`**
+
+~~~text
+_finish(self) -> None
+
+Log the summary of the GIF run.
+~~~
+
+**`add_options`**
+
+~~~text
+add_options(cmd: argparse.ArgumentParser) -> None
+
+Add the GIF options to the ``shrink`` parser.
+
+Args:
+    cmd: The ``shrink`` sub-parser.
+~~~
+
+**`jobs`**
+
+~~~text
+jobs(args: argparse.Namespace, config: Config) -> int
+
+Parallel GIF encodes: --jobs, else ``[shrink] gif_jobs``, else a quarter of the CPU threads.
+
+Args:
+    args: Parsed arguments.
+    config: Configuration.
+
+Returns:
+    Number of GIFs encoded at the same time.
+~~~
+
+**`create`**
+
+~~~text
+create(
+    cls,
+    root: str,
+    logger: logging.Logger,
+    args: argparse.Namespace,
+    config: Config,
+    directory: Callable[[str], str],
+) -> tuple[GifShrinker, str]
+
+Build the GIF run of ``shrink --media gif``.
+
+Args:
+    root: Collection folder.
+    logger: Logger of the run.
+    args: Parsed ``shrink`` arguments.
+    config: Configuration.
+    directory: Validates a directory argument.
+
+Returns:
+    The shrinker and the wording of the start question.
+~~~
+
+**`accept`**
+
+~~~text
+accept(directory: Callable[[str], str], root: str, args: argparse.Namespace) -> int
+
+Run the accept step: remove the converted GIFs.
+
+Args:
+    directory: Validates a directory argument.
+    root: Collection folder.
+    args: Parsed ``shrink`` arguments.
+
+Returns:
+    Exit code of ``gif --commit``, or 2 without ``--media gif``.
 ~~~
 
 ## `mediatools.triage`

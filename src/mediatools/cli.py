@@ -30,6 +30,7 @@ from mediatools.core.versioninfo import VersionInfo
 from mediatools.core.progressbase import ProgressBase
 from mediatools.dupes import DuplicatesCommand
 from mediatools.gifs import GifCommand
+from mediatools.gifs.shrinker import GifShrinker
 from mediatools.flatten import FlatPlan, Flattener
 from mediatools.gui.desktopentry import DesktopEntry
 from mediatools.gui.launcher import GuiLauncher
@@ -79,7 +80,7 @@ class Cli:
         Args:
             sub: Sub-parser collection of the main parser.
         """
-        cmd = sub.add_parser("shrink", help="re-encode videos to HEVC (libx265) in place")
+        cmd = sub.add_parser("shrink", help="re-encode videos to HEVC in place; --media gif: GIFs to AV1 videos")
         cmd.add_argument("path", nargs="?", help="directory (default: [collection] root)")
         cmd.add_argument("--keep-copies", action="store_true",
                          help="do not replace originals; keep shrunk copies in newShrinkedFiles/")
@@ -111,6 +112,7 @@ class Cli:
         cmd.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
         cmd.add_argument("-v", "--verbose", action="store_true", help="debug logging")
         cmd.add_argument("--continue-log", help=argparse.SUPPRESS)   # set by a release switch
+        GifShrinker.add_options(cmd)
 
         EstimateCommand.add_parser(sub)
         QueueCommand.add_parser(sub)
@@ -499,19 +501,26 @@ class Cli:
         config = Config()
         root = self._dir(config.require_path("collection", "root", args.path))
         self._need("ffmpeg", "ffprobe")
+        if args.accept:
+            return GifShrinker.accept(self._dir, root, args)
         mode = "keep shrunk copies" if args.keep_copies else "REPLACE the originals"
         run = RunLog("shrink", args.verbose, continue_path=args.continue_log)
-        probe = MediaProbe()
-        encoder = HevcEncoder(args.crf, args.threads, probe, run.logger, decode=DecodeCheck(),
-                              preset=self._preset(args.preset, config))
-        durations = DurationCache(DataDir().cache_file("triage_durations.tsv"))
-        jobs = args.jobs if args.jobs is not None else (config.integer("shrink", "jobs")
-                                                        if config.get("shrink", "jobs") else 1)
-        opts = ShrinkOptions(args.keep_copies, MediaTypes.parse_extensions(args.ext),
-                             config.db_name(), args.order, args.min_seconds,
-                             args.retry_failed, args.min_size or 0, args.newer_than, max(1, jobs))
-        codecs = CodecCache(DataDir().cache_file("shrink_codecs.tsv"))
-        shrinker = Shrinker(root, run.logger, opts, encoder, probe, durations, codecs=codecs)
+        shrinker: Shrinker
+        if args.media == "gif":
+            shrinker, mode = GifShrinker.create(root, run.logger, args, config, self._dir)
+            opts = shrinker.opts
+        else:
+            probe = MediaProbe()
+            encoder = HevcEncoder(args.crf, args.threads, probe, run.logger, decode=DecodeCheck(),
+                                  preset=self._preset(args.preset, config))
+            durations = DurationCache(DataDir().cache_file("triage_durations.tsv"))
+            jobs = args.jobs if args.jobs is not None else (config.integer("shrink", "jobs")
+                                                            if config.get("shrink", "jobs") else 1)
+            opts = ShrinkOptions(args.keep_copies, MediaTypes.parse_extensions(args.ext),
+                                 config.db_name(), args.order, args.min_seconds,
+                                 args.retry_failed, args.min_size or 0, args.newer_than, max(1, jobs))
+            codecs = CodecCache(DataDir().cache_file("shrink_codecs.tsv"))
+            shrinker = Shrinker(root, run.logger, opts, encoder, probe, durations, codecs=codecs)
         shrinker.control = RunControl(
             "shrink", background=not args.foreground, log_path=run.path,
             inhibitor=SleepInhibitor("mediatools shrink", run.logger))
