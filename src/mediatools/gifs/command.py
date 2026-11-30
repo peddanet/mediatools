@@ -275,7 +275,7 @@ class GifCommand:
         labels = {OriginFinder.MEDIAS: "folders of a downloader with a medias table (left alone)",
                   OriginFinder.CAMPAIGN: "folders of a downloader with campaign tables "
                                          "(GIF becomes a link to the video)",
-                  OriginFinder.PLAIN: "other folders (GIF is deleted after --commit)"}
+                  OriginFinder.PLAIN: "other folders (GIF is deleted when accepted)"}
         for kind, label in labels.items():
             group = [i for i in items if i["kind"] == kind]
             if not group:
@@ -289,7 +289,7 @@ class GifCommand:
                      "each name gets its .mp4 name on the one video", extra)
         todo = [i for i in items if self.pending(i)]
         size = sum(i["size"] for i in todo)
-        log.info("to convert: %i GIF file(s), %.1f GB; estimate: about %.1f GB free after --commit "
+        log.info("to convert: %i GIF file(s), %.1f GB; estimate: about %.1f GB free when accepted "
                  "(videos about %.0f %% of the GIF size, measured on samples)",
                  len(todo), size / 1e9, size * (1 - self.ESTIMATE) / 1e9, self.ESTIMATE * 100)
 
@@ -315,7 +315,7 @@ class GifCommand:
             return False
         return row["size"] != item["size"] or (retry_failed and row["status"] == "failed")
 
-    def _record_all(self, item: Item, **values) -> None:
+    def record_all(self, item: Item, **values) -> None:
         """Write the same row for every name of a GIF file.
 
         Args:
@@ -360,7 +360,7 @@ class GifCommand:
         video = GifRecords.video_name(item["path"])
         if any(os.path.lexists(GifRecords.video_name(n["path"])) for n in item["names"]):
             reason = "taken: a file with the video's name exists already"
-            self._record_all(item, size=item["size"], status="taken", reason=reason)
+            self.record_all(item, size=item["size"], status="taken", reason=reason)
             return item, "taken", reason
         digest = GifRecords.sha256(item["path"])
         ok, reason = self.converter.convert(item["path"], video)
@@ -368,12 +368,12 @@ class GifCommand:
             status = reason.split(":", 1)[0]
             if status == "interrupted":
                 return item, status, reason
-            self._record_all(item, size=item["size"], sha256=digest, status=status, reason=reason)
+            self.record_all(item, size=item["size"], sha256=digest, status=status, reason=reason)
             return item, status, reason
         for name in item["names"][1:]:
             os.link(video, GifRecords.video_name(name["path"]))
-        self._record_all(item, size=item["size"], sha256=digest, video=True,
-                         video_size=os.path.getsize(video), status="converted")
+        self.record_all(item, size=item["size"], sha256=digest, video=True,
+                        video_size=os.path.getsize(video), status="converted")
         return item, "converted", ""
 
     def on_signal(self, signum: int, _frame: object = None) -> None:
@@ -414,7 +414,7 @@ class GifCommand:
         self.log.info("  [%i/%i] %.1f of %.1f GB, saved %.1f GB, about %.0f min left - now: %s", done, total,
                       done_bytes / 1e9, total_bytes / 1e9, saved / 1e9, left, names or "-")
 
-    def _announce(self, items: list[Item], retry_failed: bool, log: logging.Logger) -> list[Item]:
+    def announce(self, items: list[Item], retry_failed: bool, log: logging.Logger) -> list[Item]:
         """Report earlier runs and pick the GIFs of this run.
 
         Args:
@@ -473,7 +473,7 @@ class GifCommand:
         Returns:
             0, 1 if a GIF failed, 130 if stopped by Ctrl+C or a signal.
         """
-        todo = self._announce(items, retry_failed, log)
+        todo = self.announce(items, retry_failed, log)
         if not todo:
             log.info("nothing to convert")
             return 0

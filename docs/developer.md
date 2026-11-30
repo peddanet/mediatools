@@ -314,6 +314,12 @@ loops.
 | `OriginFinder` | origin of a folder by the nearest downloader database above it (`medias`, `campaign`, `plain`), read-only, cached per folder |
 | `GifRecords` | table `gifs` in the folder's shrink database; SHA-256 of a file |
 | `GifCommitter` | steps per inode with all scanned names; further names of the inode (e.g. `_flat`), plan as JSON, checked removal (every name still the same inode, every `.mp4` name the same video): `.mp4` hard links for further names, symlink for folders of the `campaign` downloader, delete elsewhere |
+| `GifShrinker` | `shrink --media gif`: subclass of `Shrinker` - planning from the GIF scan, `_prepare`/`_complete` per GIF (records in `gifs`, no `files`/`failures`), own summary; background, signals, stop/reload, queue, display, result table and ledger are inherited (since 1.23.0) |
+| `GifEncoder` | encoder interface of `Shrinker` (`encode`, `failure`, `abort`, `clone`) around `GifConverter`, one per parallel slot |
+
+`Shrinker.mode_text()` and `Shrinker.NOUN` (since 1.23.0) are the only
+changes in `Shrinker` for this: texts that the GIF run overrides; the video
+run is unchanged.
 
 `ShrinkDatabase._rebuild` copies the `gifs` table with its own schema, so a
 shared database that gets a file of its own keeps the GIF records.

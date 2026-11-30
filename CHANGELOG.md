@@ -5,6 +5,26 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Added
+- `mediatools shrink --media gif` converts animated GIFs as a shrink run:
+  background run, `attach`, `status`, `stop` (after the current files) and
+  `stop --now`, `reload`, queue, sleep lock, progress line with the files in
+  work and the time left, result table (status `gif`, `TRANSP`, `SMALL`,
+  `LARGER`, `FAILED`, `TAKEN`), ledger and log file - the same as for
+  videos. Each GIF becomes `x.mp4` next to it (AV1 4:2:0 CRF 30) with the
+  checks of `gif --convert`; the GIF stays. `--min-size` takes the shrink
+  form (`1M`, default 1 MB for GIFs), `--jobs` defaults to the new setting
+  `[shrink] gif_jobs`, else a quarter of the CPU threads.
+- `mediatools shrink --media gif --accept` removes the converted GIFs (the
+  former `gif --commit`, unchanged). Without `--media gif` it is refused:
+  reviewed video copies (`--keep-copies`) are not handled yet.
+- Setting `[shrink] gif_jobs` (empty by default).
+
+### Changed
+- The GIF report says "deleted when accepted" / "free when accepted"
+  instead of naming `--commit`. `mediatools gif` stays available; `shrink
+  --media gif` is the recommended way.
+
 ## [1.22.0] - 2026-11-30
 
 ### Added

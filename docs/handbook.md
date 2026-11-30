@@ -519,6 +519,8 @@ mediatools shrink ~/Pictures/collection --crf 26 --threads 8 -y
 mediatools shrink ~/Pictures/collection --foreground          # stay in this terminal
 mediatools shrink ~/Pictures/collection --min-size 300M --newer-than 2026-11-01
 mediatools shrink ~/Pictures/collection --jobs 2              # two encodes at the same time
+mediatools shrink ~/Pictures --media gif                       # animated GIFs -> x.mp4 next to them (see gif)
+mediatools shrink ~/Pictures --media gif --accept              # after review: remove the converted GIFs
 mediatools shrink                                             # terminal: choose an earlier job
 mediatools attach                                             # (alias: front) watch the background run
 mediatools stop                                               # finish the current file, then end
@@ -539,8 +541,25 @@ mediatools status                                             # running? release
 | `--crf N` | 28 | libx265 constant rate factor (lower = better quality, larger) |
 | `--threads N` | CPUs - 1 | decoder threads and size of the x265 thread pool |
 | `--ext LIST` | `mp4` | extensions to process |
+| `--media` | `video` | `video`: HEVC in place; `gif`: animated GIFs become `x.mp4` next to the GIF (see [gif](#gif)) |
+| `--accept` | off | with `--media gif`: remove the converted GIFs (asks first unless `-y`) |
 | `-y` | off | no confirmation question |
 | `-v` | off | debug logging |
+
+**GIFs as a shrink run (since 1.23.0).** `shrink --media gif` uses the
+same machinery as for videos: it runs in the background, `attach`, `status`,
+`stop`, `stop --now` and `reload` work, it joins the queue, holds the sleep
+lock and writes the same progress line, result table and log. What happens to
+each file is the step of the [gif](#gif) chapter: `x.mp4` next to the GIF,
+the GIF stays; hard-linked names are encoded once; GIFs in folders of a
+downloader with a `medias` table are left alone. `--min-size` defaults to
+`1M` for GIFs, `--jobs` to `[shrink] gif_jobs`, else a quarter of the CPU
+threads. Status in the result table: `gif` (converted), `TRANSP`
+(transparent, left alone), `SMALL` (below 64 x 64 pixels), `LARGER`,
+`FAILED`, `TAKEN` (an `x.mp4` existed). The GIFs go only with `shrink
+--media gif --accept`, which is `gif --commit`. Options of the video kind
+(`--crf`, `--preset`, `--threads`, `--ext`, `--min-seconds`,
+`--newer-than`, `--order`, `--keep-copies`) have no effect on a GIF run.
 
 ## Jobs and the ledger
 
@@ -1865,7 +1884,11 @@ out.
 # gif
 
 Turns animated GIFs into videos and, in a second step, removes the GIFs.
-Since 1.20.0.
+Since 1.20.0. Since 1.23.0 the recommended way is `mediatools shrink
+--media gif` (conversion as a shrink run in the background, with `attach`,
+`stop` and the shrink monitor) and `mediatools shrink --media gif --accept`
+(= `gif --commit`); the command `gif` below works as before and also gives
+the report.
 
 ~~~bash
 mediatools gif PATH                      # report only: counts, sizes, estimate - changes nothing
@@ -1972,6 +1995,9 @@ folders of the `campaign` downloader are neither shrunk nor flattened nor counte
 3): both use the same databases and the CPU. Exit codes: 0 done, 130 stopped by Ctrl+C or a signal, 1 a GIF
 failed (convert) or could not be removed (commit), 2 `--convert` and
 `--commit` together, 3 shrink job running.
+
+The wording "deleted when accepted" in the report means `--commit` or
+`shrink --media gif --accept`.
 
 # sync
 

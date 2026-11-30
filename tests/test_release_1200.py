@@ -272,7 +272,7 @@ def test_report_convert_commit(tmp_path: Path, capsys: pytest.CaptureFixture) ->
     out = output(capsys)
     assert "folders of a downloader with a medias table (left alone): 1 GIF file(s)" in out
     assert "folders of a downloader with campaign tables (GIF becomes a link to the video): 1 GIF file(s)" in out
-    assert "other folders (GIF is deleted after --commit): 3 GIF file(s)" in out
+    assert "other folders (GIF is deleted when accepted): 3 GIF file(s)" in out
     assert "1 further name(s) are hard links" in out
     assert "to convert: 4 GIF file(s)" in out and "nothing was changed" in out
     assert not LOCKS                                                      # a report keeps no lock
