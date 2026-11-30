@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.1] - 2026-11-30
+
 ### Fixed
 - GUI review: the window started from `[collection] root` and missed the
   results of a GIF job whose root lay elsewhere. It now lists every
