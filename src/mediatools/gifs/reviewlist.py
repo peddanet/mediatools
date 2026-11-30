@@ -1,0 +1,150 @@
+"""The converted GIFs that wait for ``--accept``, per folder (read only)."""
+from __future__ import annotations
+
+import os
+import stat
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from mediatools.core.walker import TreeWalker
+from mediatools.gifs.origin import OriginFinder
+from mediatools.gifs.records import GifRecords
+
+
+@dataclass
+class ReviewFile:
+    """One converted GIF and its video.
+
+    Attributes:
+        gif: Path of the GIF.
+        video: Path of its video ``x.mp4``.
+        size: GIF size in bytes.
+        video_size: Video size in bytes.
+    """
+
+    gif: str
+    video: str
+    size: int
+    video_size: int
+
+
+@dataclass
+class ReviewFolder:
+    """The waiting GIFs of one folder.
+
+    Attributes:
+        path: The folder.
+        action: What ``--accept`` does there: ``delete`` the GIF, or
+            ``link`` (folders of a downloader with ``campaign`` tables).
+        files: The waiting GIFs, by name.
+    """
+
+    path: str
+    action: str
+    files: list[ReviewFile] = field(default_factory=list)
+
+    @property
+    def size(self) -> int:
+        """Sum of the GIF sizes in bytes."""
+        return sum(item.size for item in self.files)
+
+    @property
+    def video_size(self) -> int:
+        """Sum of the video sizes in bytes."""
+        return sum(item.video_size for item in self.files)
+
+
+class ReviewList:
+    """Collects the GIFs with status ``converted`` from the folder databases.
+
+    Only the databases are read and the files looked at; nothing is
+    changed. A GIF counts once even with several names (hard links), like in
+    ``--accept``; a GIF whose file or video is gone is left out (``--accept``
+    would skip it as well). GIFs in folders of a downloader with a ``medias``
+    table are left alone by ``--accept`` and only counted
+    (:attr:`left_alone`).
+
+    Attributes:
+        root: The collection folder.
+        db_name: File name of the shrink databases.
+        left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
+        HEARTBEAT: Seconds between two calls of the heartbeat.
+    """
+
+    HEARTBEAT = 2.0
+
+    def __init__(self, root: str, db_name: str):
+        """Bind the list to a collection.
+
+        Args:
+            root: The collection folder.
+            db_name: File name of the shrink databases.
+        """
+        self.root = os.path.abspath(root)
+        self.db_name = db_name
+        self.left_alone = 0
+
+    def load(self, heartbeat: Callable[[int], None] | None = None) -> list[ReviewFolder]:
+        """Walk the collection and read every folder database.
+
+        Args:
+            heartbeat: Called every :attr:`HEARTBEAT` seconds with the number
+                of folders looked at so far, or None.
+
+        Returns:
+            Folders with at least one waiting GIF, sorted by path.
+        """
+        origins = OriginFinder(self.root)
+        seen: set[tuple[int, int]] = set()
+        result: list[ReviewFolder] = []
+        self.left_alone = 0
+        last, looked = time.monotonic(), 0
+        for folder, _dirs, names in TreeWalker().walk(self.root):
+            looked += 1
+            if heartbeat is not None and time.monotonic() - last >= self.HEARTBEAT:
+                heartbeat(looked)
+                last = time.monotonic()
+            if self.db_name not in names:
+                continue
+            rows = [row for row in GifRecords(folder, self.db_name).all().values()
+                    if row["status"] == "converted"]
+            if not rows:
+                continue
+            kind = origins.kind(folder)
+            if kind == OriginFinder.MEDIAS:
+                self.left_alone += len(rows)
+                continue
+            entry = ReviewFolder(folder, "link" if kind == OriginFinder.CAMPAIGN else "delete")
+            for row in sorted(rows, key=lambda r: r["name"]):
+                found = self.waiting(folder, row, seen)
+                if found is not None:
+                    entry.files.append(found)
+            if entry.files:
+                result.append(entry)
+        return result
+
+    @staticmethod
+    def waiting(folder: str, row: dict, seen: set[tuple[int, int]]) -> ReviewFile | None:
+        """Check one ``converted`` row against the files.
+
+        Args:
+            folder: Its folder.
+            row: The row.
+            seen: Data already counted (device, inode); extended here.
+
+        Returns:
+            The waiting GIF, or None if a file is gone or the data was counted.
+        """
+        gif = os.path.join(folder, row["name"])
+        video = os.path.join(folder, row["video"] or GifRecords.video_name(row["name"]))
+        try:
+            info = os.lstat(gif)
+            video_info = os.stat(video)
+        except OSError:
+            return None
+        key = (info.st_dev, info.st_ino)
+        if not stat.S_ISREG(info.st_mode) or key in seen:
+            return None
+        seen.add(key)
+        return ReviewFile(gif, video, info.st_size, video_info.st_size)

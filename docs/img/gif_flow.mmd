@@ -8,6 +8,7 @@ flowchart TD
   E --> V{"decodes, same frame count, smaller?"}
   V -->|"no"| F["status failed or larger, GIF stays"]
   V -->|"yes"| M["rename to x.mp4, status converted, GIF stays"]
+  M -->|"review: --reject"| RJ["x.mp4 deleted, status rejected, GIF stays, not converted again"]
   C -->|"--commit"| K{"GIF unchanged? size + SHA-256, video present"}
   K -->|"no"| S["skipped, GIF stays"]
   K -->|"yes"| L["further names of the data, e.g. _flat: .mp4 hard link to the video"]

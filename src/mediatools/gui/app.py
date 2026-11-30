@@ -25,6 +25,7 @@ from mediatools.gui.filespanel import FilesPanel
 from mediatools.gui.formstore import FormStore
 from mediatools.gui.jobdialog import JobDialog
 from mediatools.gui.joblist import JobList
+from mediatools.gui.reviewpanel import ReviewHooks, ReviewPanel
 from mediatools.gui.savingspanel import SavingsPanel
 from mediatools.gui.settingsdialog import SettingsDialog, SettingsHooks
 from mediatools.gui.shrinkpanel import ShrinkPanel
@@ -55,6 +56,10 @@ class MediaToolsApp:
     (default, followed live), light or dark (:class:`Appearance`); a newly
     installed release is noticed (checked every :attr:`UPDATE_SECONDS`) and
     a restart offered in a bar above the tabs.
+
+    Since 1.28.0: *Jobs > Review GIF results...* and the button *Review N
+    GIFs...* next to *New job...* (shown while converted GIFs wait for
+    accept) open the review window (:class:`ReviewPanel`).
 
     Since 1.27.0: *Maintenance > Settings...* (Ctrl+,) edits the
     configuration in sections (:class:`SettingsDialog`) and holds the
@@ -89,6 +94,7 @@ class MediaToolsApp:
     """Subcommands covered by panels or the Settings dialog instead of a form."""
 
     UPDATE_SECONDS = 60
+    REVIEW_SECONDS = 1800
 
     def __init__(self, root: tk.Tk, catalog: CommandCatalog, store: FormStore | None = None,
                  ask: Callable[[str, str], bool] = messagebox.askyesno, refresh_ms: int = 2000,
@@ -129,18 +135,21 @@ class MediaToolsApp:
             root.bind_all(sequence, self._zoom_key(steps))
         self.windows = ToolWindows()
         self.updates = UpdateBar(root, self.restart)
-        self._build(self._monitor_frame(), store, ask, refresh_ms)
+        header, monitor = self._monitor_frame()
+        self._build(monitor, store, ask, refresh_ms)
+        self._review(header, refresh_ms)
         self._menu()
         self.appearance.apply()
         if refresh_ms:
             root.after(self.UPDATE_SECONDS * 1000, self.check_update)
             self.appearance.watch()
 
-    def _monitor_frame(self) -> ttk.Frame:
+    def _monitor_frame(self) -> tuple[ttk.Frame, ttk.Frame]:
         """Build the bar with *New job...*, the monitor frame and the version line.
 
         Returns:
-            The frame that takes the shrink monitor.
+            The bar (it gets *Review N GIFs...* later) and the frame that
+            takes the shrink monitor.
         """
         header = ttk.Frame(self.root, padding=(6, 6, 6, 0))
         header.pack(fill="x")
@@ -154,7 +163,7 @@ class MediaToolsApp:
         # requested sizes first and only the rest to the expanding monitor
         ttk.Label(self.root, text=f"mediatools {VersionInfo().describe()}",
                   padding=(8, 0, 8, 4)).pack(anchor="e")
-        return frame
+        return header, frame
 
     def _build(self, monitor: ttk.Frame, store: FormStore, ask: Callable[[str, str], bool],
                refresh_ms: int) -> None:
@@ -199,6 +208,43 @@ class MediaToolsApp:
         window.on_show = settings.load            # the file as it is now (Ctrl++ writes it too)
         self.windows["files"] = ToolWindow(self.root, "files")
         FilesPanel(self.windows["files"].body, on_undo=self.undo_plan).frame.pack(fill="both", expand=True)
+
+    def _review(self, header: ttk.Frame, refresh_ms: int) -> None:
+        """Build the review window and the button *Review N GIFs...* of the bar.
+
+        The button is shown only while converted GIFs wait for accept. The
+        list is read shortly after the start, each time the window opens,
+        after each command of the window and every :attr:`REVIEW_SECONDS`.
+
+        Args:
+            header: The bar above the monitor.
+            refresh_ms: Refresh interval of the monitor (0: no automatic reading).
+        """
+        button = ttk.Button(header, command=functools.partial(self.windows.show, "review"))
+        window = self.windows["review"] = ToolWindow(self.root, "review GIF results", self.window_size(self.root))
+
+        def counted(count: int) -> None:
+            """Show or hide the button.
+
+            Args:
+                count: Waiting GIFs.
+            """
+            button.configure(text=f"Review {count} GIFs...")
+            if count and not button.winfo_manager():
+                button.pack(side="left", padx=(8, 0))
+            elif not count:
+                button.pack_forget()
+
+        panel = ReviewPanel(window.body, ReviewHooks(counted=counted))
+        panel.frame.pack(fill="both", expand=True)
+        window.on_show = panel.start_load
+
+        def periodic() -> None:
+            """Read the list again now and later."""
+            panel.start_load()
+            self.root.after(self.REVIEW_SECONDS * 1000, periodic)
+        if refresh_ms:
+            self.root.after(3000, periodic)
 
     def _shrink_tab(self, panes: ttk.PanedWindow, spec: CommandSpec, console: ConsoleView,
                     store_ask: tuple[FormStore, Callable[[str, str], bool]],
@@ -278,12 +324,13 @@ class MediaToolsApp:
         jobs.add_command(label="Shrink videos...", accelerator="Ctrl+N",
                          command=lambda: self.new_shrink("video"))
         jobs.add_command(label="Shrink GIFs...", command=lambda: self.new_shrink("gif"))
+        jobs.add_command(label="Review GIF results...", command=functools.partial(self.windows.show, "review"))
         jobs.add_separator()
         menus = {"Jobs": jobs}
         for title in ("Reports", "Maintenance"):
             menus[title] = tk.Menu(menubar, tearoff=False)
         for name in self.windows:
-            if self.windows.menu_of(name) != "Maintenance":
+            if self.windows.menu_of(name) != "Maintenance" and name != "review":
                 menus[self.windows.menu_of(name)].add_command(
                     label=f"{name}...", command=functools.partial(self.windows.show, name))
         self._maintenance(menus["Maintenance"])
