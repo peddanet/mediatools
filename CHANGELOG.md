@@ -5,6 +5,16 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-11-30
+
+### Added
+- `mediatools update` checks `version=` in `patch.info`: the release an
+  archive is built for (also at the end of its file name,
+  `mediatools-feature-<name>-1.26.0.tar.gz`) must equal the newest tag on
+  `origin/main` plus the part of the archive; otherwise the run stops
+  before anything changes. Archives without `version=` are applied as
+  before.
+
 ## [1.25.0] - 2026-11-30
 
 ### Changed
