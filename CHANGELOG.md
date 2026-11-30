@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-11-30
+
 ### Added
 - `mediatools update` deletes a branch `feature/<name>` left over from an
   earlier run of the same archive (release failed, e.g. on a GitHub check)
