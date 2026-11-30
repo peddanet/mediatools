@@ -86,6 +86,7 @@ a test folder, back up, then work (section "First steps").
 | `rename-db` | rename shrink databases to the configured name | database files only |
 | `db-check` | find shrink databases shared by several directories and rows of other directories; `--fix` repairs | database files only (with `--fix`) |
 | `duplicates` | report videos stored more than once: identical files and likely copies; `--link` makes identical copies hard links | nothing (report and caches); with `--link` the names of identical copies |
+| `gif` | animated GIFs become AV1 videos (`x.gif` -> `x.mp4`); report, `--convert`, `--commit` | nothing (report); `x.mp4` and the `gifs` table (`--convert`); removes the GIFs (`--commit`) |
 | `savings` | freed space per session or per day, from the shrink logs | nothing |
 | `gui` | window with a tab per task; runs the commands above | `state/gui.json`, optional menu entry |
 
@@ -1138,6 +1139,7 @@ Exit codes: 0 done, 1 stopped by the user, 2 at least one file failed,
 | `shrink` and `estimate` | yes | `estimate` changes no video and no database; both save the duration and codec caches without losing each other's entries (since 1.9.1) |
 | `shrink` and `broken` | yes, with care | `broken --collect` leaves videos alone whose output is in the work folder; stop shrink before a real `--collect` with new candidates (an encode may start on a video while it is measured) |
 | `shrink` and `update` | yes | the job switches to the new release after its running files (`reload`) |
+| `shrink` and `gif --convert`/`--commit` | **no** (exit code 3) | both write the shrink databases and need the CPU; `gif` without options (report) is possible |
 | `broken` inside | one video after the other | every measurement and backup check is one ffmpeg decode, which itself uses several threads; `broken` starts no parallel decodes |
 
 **More parallel encodes.** `--jobs` and `--threads` are fixed for a job;
@@ -1859,6 +1861,87 @@ backup therefore frees the same space at its next `sync`. Older snapshots
 of `mediatools snapshot` keep their separate copies until they are rotated
 out.
 
+# gif
+
+Turns animated GIFs into videos and, in a second step, removes the GIFs.
+Since 1.20.0.
+
+~~~bash
+mediatools gif PATH                      # report only: counts, sizes, estimate - changes nothing
+mediatools gif PATH --convert            # write x.mp4 next to every x.gif; the GIFs stay
+mediatools gif PATH --convert --jobs 4   # four GIFs at a time (default: a quarter of the CPU threads)
+mediatools gif PATH --commit             # remove the converted GIFs (plan, question)
+mediatools gif PATH --min-size 5         # only GIFs of at least 5 MB (default 1 MB)
+~~~
+
+**Why.** A GIF stores every frame with at most 256 colours and a weak
+compression; an AV1 video of the same animation needs a fraction of the
+space and plays with less CPU. The settings - SVT-AV1, 4:2:0, CRF 30,
+preset 6 - were chosen in November 2026 by encoding samples of the
+collection in several codecs and quality steps and looking at them side by
+side: the video took 2-9 % of the GIF size (6.6 % on average for GIFs of
+40-50 MB) and was judged at least as good, because AV1 smooths the dither
+noise of the GIFs. By the SSIM measure the video differs from the GIF; the
+decision was made by eye. Every frame keeps its display time
+(`-fps_mode passthrough`); an odd width or height is padded by one pixel.
+
+**Steps.**
+
+![gif flow](img/gif_flow.png){width=95%}
+
+| Step | What happens | Changes |
+|---|---|---|
+| report (no option) | counts GIFs per origin and status, estimates the space | nothing |
+| `--convert` | per GIF: transparency check, encode to a hidden temporary name, decode the video completely and compare the frame count, compare the sizes, rename to `x.mp4`, record | `x.mp4`, table `gifs` |
+| review | play some videos (e.g. in VLC) before the next step | - |
+| `--commit` | check every GIF again (size and SHA-256 as recorded, video present), plan, question, remove | the GIFs, `_flat` names |
+
+A video is kept only if it decodes, has exactly as many frames as the GIF
+and is **smaller**. GIFs with transparent pixels are not converted - MP4
+video has no transparency (status `transparent`). An existing `x.mp4` that
+was not written by this command is never overwritten (status `taken`).
+Results are stored per folder in the table `gifs` of the shrink database
+(`[shrink] db_name`): name, size, SHA-256, video name and size, status
+(`converted`, `committed`, `transparent`, `larger`, `failed`, `taken`),
+reason, time. A GIF whose last attempt failed is tried again only when its
+size changed.
+
+**Origin of a folder.** Downloaders decide by their own records whether a
+file is already there; a GIF that disappears must not make them fetch it
+again. `mediatools gif` therefore looks at the folder and every parent up to
+the root for a downloader database (in the folder itself and in its direct
+subfolders, hidden ones included):
+
+| Origin | Recognised by | What `--commit` does |
+|---|---|---|
+| downloader with a `medias` table | table `medias` with the columns `filename` and `downloaded` | nothing - these GIFs are left alone (the downloader keeps track by its database, and there are only a few GIFs) |
+| downloader with `campaign` tables | tables `campaign` and `post_tier` | the GIF becomes a symbolic link `x.gif -> x.mp4`: a check whether `x.gif` exists still succeeds; the link takes no space |
+| none | - | the GIF is deleted |
+
+**Removing the GIFs.** `--commit` stores its plan in
+`<state>/plans/gif-commit_<time>.json` (mode 600), shows the numbers and
+asks `Remove N GIF(s)? [y/N]` (`--yes` skips the question). A GIF whose
+data has further names (hard links, e.g. made by `flatten` in `_flat`) gets
+a hard link to the video with `.mp4` instead of `.gif` for each of them;
+otherwise removing the GIF would free nothing. If such a `.mp4` name is
+taken by another file, the GIF stays. mediatools cannot restore removed
+GIFs - only a backup can (`mediatools sync` never deletes on the target,
+so the GIFs stay there until they are removed by hand).
+
+**Downloaded again.** If a downloader fetches a removed GIF again, the next
+run finds a file with the recorded SHA-256 next to its video. It is not
+encoded a second time: the row goes back to `converted` with the reason
+`downloaded again after commit`, the run reports the number, and the next
+`--commit` removes the file again. A different file with the same name is
+treated as a new GIF.
+
+Symbolic links are skipped by every mediatools scan, so the links in the
+folders of the `campaign` downloader are neither shrunk nor flattened nor counted as duplicates.
+`--convert` and `--commit` refuse to run while a shrink job runs (exit code
+3): both use the same databases and the CPU. Exit codes: 0 done, 1 a GIF
+failed (convert) or could not be removed (commit), 2 `--convert` and
+`--commit` together, 3 shrink job running.
+
 # sync
 
 ## Workflow
@@ -2059,7 +2142,7 @@ reload). Command line and window therefore always behave the same.
 |---|---|
 | shrink | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. *Add*/*Change* open the job dialog: all jobs so far and the shrink form |
 | savings | freed space per session or per day, newest first, and the total |
-| update, progress, triage, flatten, sync, rename-db, db-check, duplicates, snapshot | form with every option, command line, *Run*, *Preview*, output pane |
+| update, progress, triage, flatten, sync, rename-db, db-check, duplicates, gif, snapshot | form with every option, command line, *Run*, *Preview*, output pane |
 | config | editor of `mediatools.ini` (checked before saving) and the effective values |
 | files | `logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten |
 

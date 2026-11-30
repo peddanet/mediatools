@@ -1,0 +1,19 @@
+flowchart TD
+  A["mediatools gif PATH"] --> B["scan: GIFs, origin per folder, row in table gifs"]
+  B --> C{"option"}
+  C -->|"none"| R["report: counts, sizes, estimate; nothing changed"]
+  C -->|"--convert"| T{"transparent pixels?"}
+  T -->|"yes"| TS["status transparent, GIF stays"]
+  T -->|"no"| E["SVT-AV1 4:2:0 CRF 30 to a hidden temporary name"]
+  E --> V{"decodes, same frame count, smaller?"}
+  V -->|"no"| F["status failed or larger, GIF stays"]
+  V -->|"yes"| M["rename to x.mp4, status converted, GIF stays"]
+  C -->|"--commit"| K{"GIF unchanged? size + SHA-256, video present"}
+  K -->|"no"| S["skipped, GIF stays"]
+  K -->|"yes"| L["further names of the data, e.g. _flat: .mp4 hard link to the video"]
+  L --> O{"origin"}
+  O -->|"campaign database"| SL["x.gif becomes a symbolic link to x.mp4"]
+  O -->|"none"| D["x.gif deleted"]
+  O -->|"medias database"| N["never planned: left alone"]
+  SL --> CM["status committed"]
+  D --> CM
