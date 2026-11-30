@@ -65,24 +65,31 @@ class ReviewList:
     table are left alone by ``--accept`` and only counted
     (:attr:`left_alone`).
 
+    Since 1.28.1 the list belongs to a shrink job: its root and its
+    smallest GIF size (``--min-size``) select the GIFs, the same set the
+    job converted and its ``--accept`` removes.
+
     Attributes:
-        root: The collection folder.
+        root: Root folder of the job.
         db_name: File name of the shrink databases.
+        min_size: Smallest GIF size of the job in bytes (0: all).
         left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
         HEARTBEAT: Seconds between two calls of the heartbeat.
     """
 
     HEARTBEAT = 2.0
 
-    def __init__(self, root: str, db_name: str):
-        """Bind the list to a collection.
+    def __init__(self, root: str, db_name: str, min_size: int = 0):
+        """Bind the list to the set of a job.
 
         Args:
-            root: The collection folder.
+            root: Root folder of the job.
             db_name: File name of the shrink databases.
+            min_size: Smallest GIF size of the job in bytes (0: all).
         """
         self.root = os.path.abspath(root)
         self.db_name = db_name
+        self.min_size = min_size
         self.left_alone = 0
 
     def load(self, heartbeat: Callable[[int], None] | None = None) -> list[ReviewFolder]:
@@ -108,7 +115,7 @@ class ReviewList:
             if self.db_name not in names:
                 continue
             rows = [row for row in GifRecords(folder, self.db_name).all().values()
-                    if row["status"] == "converted"]
+                    if row["status"] == "converted" and (row["size"] or 0) >= self.min_size]
             if not rows:
                 continue
             kind = origins.kind(folder)

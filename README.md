@@ -292,9 +292,10 @@ command line can do, the window can do as well:
   form for videos or GIFs. The shrink keeps running when the window is
   closed.
 * **Review GIF results** (menu Jobs, and the button *Review N GIFs...* while
-  GIFs wait; since 1.28.0): the converted GIFs per folder; play GIF and
-  video side by side, *Reject* (keep the GIF, delete the video), *Accept
-  folder*, *Accept all...*.
+  GIFs wait; since 1.28.0, by job since 1.28.1): every shrink job with its
+  waiting GIFs; choose one and see its converted GIFs per folder; play GIF
+  and video side by side, *Reject* (keep the GIF, delete the video),
+  *Accept folder*, *Accept job...*.
 * **Menu Jobs**: triage, broken, flatten, sync, duplicates, gif, snapshot;
   **menu Reports**: progress, estimate, savings; **menu Maintenance**:
   *Settings...*, *Check databases...* (db-check), *Rename databases...*

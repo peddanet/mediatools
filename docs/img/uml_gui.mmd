@@ -345,27 +345,38 @@ classDiagram
     +counted
     +config
     +opener
+    +jobs
     +counted(_count)
-    +init(counted, config, opener)
+    +init(counted, config, opener, jobs)
   }
   class ReviewPanel {
     +frame
     +hooks
+    +joblist
     +tree
     +summary
     +message
     +console
-    +folders
-    +root
+    +results
+    +chosen
     +loading
+    +order
     +init(master, hooks, console)
+    -_joblist(panes)
+    -_resulttree(panes)
     +finished(code)
     +start_load()
     +poll_load()
+    +show_jobs(final)
+    +choose(key)
+    +job()
     +show(folders, left_alone)
+    +sorted(folders)
+    +sort(column)
     +size(value)
     +selected_files()
     +selected_folder()
+    +filters()
     -_play(key, fallback, kind)
     +play_gif()
     +play_video()
@@ -373,7 +384,7 @@ classDiagram
     +open_folder()
     +reject()
     +accept_folder()
-    +accept_all()
+    +accept_job()
   }
   class SavingsPanel {
     +frame

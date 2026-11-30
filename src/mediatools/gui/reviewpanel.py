@@ -1,6 +1,7 @@
-"""Review window: the converted GIFs that wait for accept, per folder."""
+"""Review window: the shrink jobs and the converted GIFs each one left for accept."""
 from __future__ import annotations
 
+import functools
 import os
 import threading
 import tkinter as tk
@@ -9,9 +10,11 @@ from dataclasses import dataclass
 from tkinter import ttk
 
 from mediatools.core.config import Config
-from mediatools.gifs.reviewlist import ReviewFolder, ReviewList
+from mediatools.gifs.reviewjobs import JobResults, ReviewJobs
+from mediatools.gifs.reviewlist import ReviewFolder
 from mediatools.gui.consoleview import ConsoleView
 from mediatools.gui.opener import Opener
+from mediatools.shrink.jobspec import JobSpec
 
 
 @dataclass
@@ -19,90 +22,139 @@ class ReviewHooks:
     """What the review window asks of the main window and the desktop.
 
     Attributes:
-        counted: Called with the number of waiting GIFs after each load.
+        counted: Called with the number of waiting GIFs of all jobs after each load.
         config: Creates a :class:`Config` (read at every load and play).
         opener: Builds the opener of a command (``[review]`` programs, ``xdg-open``).
+        jobs: Creates the reader of the jobs and their results (database file name).
     """
 
     counted: Callable[[int], object] = lambda _count: None
     config: Callable[[], Config] = Config
     opener: Callable[[str], Opener] = Opener.from_command
+    jobs: Callable[[str], ReviewJobs] = ReviewJobs
 
 
-class ReviewPanel:
-    """Lists the converted GIFs per folder; play, reject and accept them.
+class ReviewPanel:  # pylint: disable=too-many-instance-attributes
+    """Lists every shrink job; shows the waiting GIFs of the chosen one.
 
-    The list is read from the folder databases in a thread of its own
-    (:class:`ReviewList`), with a heartbeat in the summary line; the window
-    stays usable meanwhile. *Play GIF* and *Play video* start the programs
-    of ``[review]`` (default ``xdg-open`` and ``vlc``), *Play both* starts
-    both, *Open folder* the file manager. *Reject*, *Accept folder* and
-    *Accept all...* run the command line in the output pane below
-    (``mediatools shrink ... --media gif --reject GIF`` / ``--accept``):
-    it shows the plan, asks before anything is deleted, refuses while a
-    shrink runs, and the list is read again when it ends.
+    Left: all remembered shrink jobs, the most recently active first, with
+    the number of waiting GIFs. A job without waiting GIFs, a video job and
+    a job whose folder is gone are grey and cannot be chosen. The newest job
+    with waiting GIFs is chosen at first. Right: the waiting GIFs of the
+    chosen job - its root and its smallest GIF size - per folder; a click on
+    a column heading sorts the folders by it. The jobs are read in a thread
+    of its own (:class:`ReviewJobs`) with a heartbeat in the summary line.
+
+    *Play GIF* and *Play video* start the programs of ``[review]``
+    (default ``xdg-open`` and ``vlc``), *Play both* starts both, *Open
+    folder* the file manager. *Reject*, *Accept folder* and *Accept job...*
+    run the command line in the output pane below (``mediatools shrink ...
+    --media gif --reject GIF`` / ``--accept`` with the job's root or the
+    folder and the job's ``--min-size``): it shows the plan, asks before
+    anything is deleted, refuses while a shrink runs, and the jobs are read
+    again when it ends.
 
     Attributes:
         frame: Container of the widgets (place it in the parent).
         hooks: Callbacks into the main window and the desktop.
-        tree: Folders and their GIFs.
+        joblist: The jobs.
+        tree: Folders and GIFs of the chosen job.
         summary: Text of the summary line.
         message: Result of the last button.
         console: Output pane of the commands.
-        folders: The loaded folders by path.
-        root: Collection folder of the last load, or an empty text.
-        loading: State of a running load (``looked``, ``result``, ``error``), or None.
+        results: The jobs and their results by job key, in list order.
+        chosen: Key of the chosen job, or an empty text.
+        loading: State of a running load (``looked``, ``done``, ``error``), or None.
+        order: Column the folders are sorted by, and whether descending.
     """
 
     def __init__(self, master: tk.Misc, hooks: ReviewHooks | None = None,
                  console: ConsoleView | None = None):
-        """Build the window content (the list is not loaded yet).
+        """Build the window content (the jobs are not read yet).
 
         Args:
             master: Parent widget.
             hooks: Callbacks; the defaults if None.
-            console: Output pane for the commands; a new one below the list if None.
+            console: Output pane for the commands; a new one below the lists if None.
         """
         self.frame = ttk.Frame(master)
         self.hooks = hooks or ReviewHooks()
         self.summary = tk.StringVar(value="not loaded yet")
         self.message = tk.StringVar()
-        self.folders: dict[str, ReviewFolder] = {}
-        self.root = ""
+        self.results: dict[str, JobResults] = {}
+        self.chosen = ""
         self.loading: dict | None = None
+        self.order = ("#0", False)
         ttk.Label(self.frame, textvariable=self.summary).pack(fill="x")
-        body = ttk.Frame(self.frame)
-        body.pack(fill="both", expand=True, pady=4)
-        self.tree = ttk.Treeview(body, columns=("gifs", "gif", "video", "accept"), selectmode="extended")
-        for column, text, width in (("#0", "folder / file", 520), ("gifs", "GIFs", 70),
-                                    ("gif", "GIF", 100), ("video", "video", 100),
-                                    ("accept", "at accept", 90)):
-            self.tree.heading(column, text=text)
-            self.tree.column(column, width=width, stretch=column == "#0",
-                             anchor="w" if column in ("#0", "accept") else "e")
-        scroll = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="left", fill="y")
+        panes = ttk.PanedWindow(self.frame, orient="horizontal")
+        panes.pack(fill="both", expand=True, pady=4)
+        self.joblist = self._joblist(panes)
+        self.tree = self._resulttree(panes)
         for row in ((("Play GIF", self.play_gif), ("Play video", self.play_video),
                      ("Play both", self.play_both), ("Open folder", self.open_folder),
                      ("Reload", self.start_load)),
                     (("Reject", self.reject), ("Accept folder", self.accept_folder),
-                     ("Accept all...", self.accept_all))):
+                     ("Accept job...", self.accept_job))):
             strip = ttk.Frame(self.frame)
             strip.pack(fill="x", pady=(0, 4))
             for text, command in row:
                 ttk.Button(strip, text=text, command=command,
-                           style="Accent.TButton" if text == "Accept all..." else "TButton"
+                           style="Accent.TButton" if text == "Accept job..." else "TButton"
                            ).pack(side="left", padx=(0, 4))
         ttk.Label(self.frame, textvariable=self.message).pack(fill="x")
         self.console = console or ConsoleView(self.frame, on_finish=self.finished, height=8)
         if console is None:
             self.console.frame.pack(fill="both", expand=True)
 
+    def _joblist(self, panes: ttk.PanedWindow) -> ttk.Treeview:
+        """Build the list of the jobs.
+
+        Args:
+            panes: Parent.
+
+        Returns:
+            The list.
+        """
+        box = ttk.Frame(panes)
+        jobs = ttk.Treeview(box, columns=("last", "kind", "waiting"), selectmode="browse", height=8)
+        for column, text, width in (("#0", "job folder", 220), ("last", "last run", 120),
+                                    ("kind", "kind", 50), ("waiting", "waiting", 70)):
+            jobs.heading(column, text=text)
+            jobs.column(column, width=width, stretch=column == "#0",
+                        anchor="e" if column == "waiting" else "w")
+        jobs.tag_configure("off", foreground=ttk.Style().lookup("Hint.TLabel", "foreground") or "grey")
+        jobs.bind("<<TreeviewSelect>>", lambda _event: self.choose())
+        jobs.pack(fill="both", expand=True)
+        panes.add(box, weight=2)
+        return jobs
+
+    def _resulttree(self, panes: ttk.PanedWindow) -> ttk.Treeview:
+        """Build the list of the waiting GIFs.
+
+        Args:
+            panes: Parent.
+
+        Returns:
+            The list.
+        """
+        box = ttk.Frame(panes)
+        tree = ttk.Treeview(box, columns=("gifs", "gif", "video", "accept"), selectmode="extended")
+        for column, text, width in (("#0", "folder / file", 320), ("gifs", "GIFs", 60),
+                                    ("gif", "GIF", 90), ("video", "video", 90),
+                                    ("accept", "at accept", 80)):
+            tree.heading(column, text=text, command=functools.partial(self.sort, column))
+            tree.column(column, width=width, stretch=column == "#0",
+                        anchor="w" if column in ("#0", "accept") else "e")
+        scroll = ttk.Scrollbar(box, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="left", fill="y")
+        panes.add(box, weight=5)
+        return tree
+
     # -- loading -----------------------------------------------------------
     def finished(self, code: int) -> None:
-        """Read the list again after a command of the window.
+        """Read the jobs again after a command of the window.
 
         Args:
             code: Exit code of the command; the list shows the result either way.
@@ -111,35 +163,32 @@ class ReviewPanel:
         self.start_load()
 
     def start_load(self) -> bool:
-        """Read the list again in a thread of its own.
+        """List the jobs and read their waiting GIFs in a thread of its own.
 
         Returns:
-            False if a load is already running or no collection folder is set.
+            False if a load is already running.
         """
         if self.loading is not None:
             return False
-        config = self.hooks.config()
-        root = config.path_value("collection", "root")
-        if not root or not os.path.isdir(root):
-            self.summary.set("[collection] root is not set or missing - set it in Maintenance > Settings...")
-            return False
-        state: dict = {"looked": 0, "result": None, "error": "", "left": 0}
+        reader = self.hooks.jobs(self.hooks.config().db_name())
+        items = reader.jobs()
+        self.results = {item.entry.spec.key: item for item in items}
+        self.show_jobs(final=False)
+        state: dict = {"looked": 0, "done": False, "error": ""}
         self.loading = state
-        listing = ReviewList(root, config.db_name())
 
         def work() -> None:
-            """Load the list (thread); the result is taken over by :meth:`poll_load`."""
+            """Read every GIF job (thread); :meth:`poll_load` shows the result."""
             try:
-                state["result"] = listing.load(lambda looked: state.__setitem__("looked", looked))
-                state["left"] = listing.left_alone
-            except (OSError, ValueError) as error:          # sqlite3.Error is a subclass of neither
+                for item in items:
+                    reader.load(item, lambda looked: state.__setitem__("looked", looked))
+            except OSError as error:
                 state["error"] = str(error)
             except Exception as error:                      # pylint: disable=broad-exception-caught
                 state["error"] = f"{type(error).__name__}: {error}"
             finally:
                 state["done"] = True
 
-        self.root = root
         self.summary.set("looking for waiting GIFs ...")
         threading.Thread(target=work, daemon=True).start()
         self.frame.after(200, self.poll_load)
@@ -150,30 +199,95 @@ class ReviewPanel:
         state = self.loading
         if state is None:
             return
-        if not state.get("done"):
+        if not state["done"]:
             self.summary.set(f"looking for waiting GIFs ... {state['looked']} folder(s) so far")
             self.frame.after(200, self.poll_load)
             return
         self.loading = None
         if state["error"]:
-            self.summary.set("cannot read the list: " + state["error"])
+            self.summary.set("cannot read the results: " + state["error"])
             return
-        self.show(state["result"] or [], state["left"])
+        self.show_jobs(final=True)
+
+    def show_jobs(self, final: bool) -> int:
+        """Fill the job list; after the load choose a job and report the count.
+
+        Args:
+            final: True once every job was read.
+
+        Returns:
+            Number of waiting GIFs of all jobs (each GIF once).
+        """
+        self.joblist.delete(*self.joblist.get_children())
+        for key, item in self.results.items():
+            waiting = item.note or (str(item.waiting) if final else "...")
+            self.joblist.insert("", "end", iid=key, text=item.entry.spec.root,
+                                values=(item.entry.last, "GIF" if item.gif else "video", waiting),
+                                tags=() if item.reviewable or not final else ("off",))
+        if not final:
+            return 0
+        total = ReviewJobs.total(list(self.results.values()))
+        self.hooks.counted(total)
+        jobs = sum(1 for item in self.results.values() if item.reviewable)
+        self.summary.set(f"{total} GIF(s) wait for review in {jobs} job(s)")
+        keep = self.chosen if self.chosen in self.results and self.results[self.chosen].reviewable else ""
+        first = keep or next((key for key, item in self.results.items() if item.reviewable), "")
+        self.chosen = first
+        if first:
+            self.joblist.selection_set(first)
+            self.choose(first)
+        else:
+            self.show([])
+        return total
+
+    def choose(self, key: str | None = None) -> bool:
+        """Show the waiting GIFs of a job.
+
+        Args:
+            key: Job key; the selected one if None.
+
+        Returns:
+            False if the job cannot be reviewed (grey).
+        """
+        if key is None:
+            selection = self.joblist.selection()
+            key = selection[0] if selection else ""
+        item = self.results.get(key)
+        if item is None or not item.reviewable:
+            if item is not None:
+                self.message.set(f"nothing to review in this job ({item.note or 'no waiting GIFs'})")
+            if self.chosen in self.results and self.chosen != key:
+                self.joblist.selection_set(self.chosen)
+            return False
+        self.chosen = key
+        self.show(item.folders, item.left_alone)
+        return True
+
+    def job(self) -> JobResults | None:
+        """Return the chosen job.
+
+        Returns:
+            The job, or None.
+        """
+        return self.results.get(self.chosen)
 
     def show(self, folders: list[ReviewFolder], left_alone: int = 0) -> int:
-        """Fill the list.
+        """Fill the list of the waiting GIFs of the chosen job.
 
         Args:
             folders: Folders with waiting GIFs.
             left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
 
         Returns:
-            Number of waiting GIFs.
+            Number of waiting GIFs shown.
         """
         self.tree.delete(*self.tree.get_children())
-        self.folders = {folder.path: folder for folder in folders}
-        for folder in folders:
-            shown = os.path.relpath(folder.path, self.root) if self.root else folder.path
+        job = self.job()
+        root = job.entry.spec.root if job else ""
+        for folder in self.sorted(folders):
+            shown = os.path.relpath(folder.path, root) if root else folder.path
+            if shown == ".":
+                shown = f"{os.path.basename(folder.path) or folder.path}  (job folder)"
             self.tree.insert("", "end", iid="d:" + folder.path, text=shown,
                              values=(len(folder.files), self.size(folder.size),
                                      self.size(folder.video_size), folder.action))
@@ -182,14 +296,43 @@ class ReviewPanel:
                                  text=os.path.basename(item.gif),
                                  values=("", self.size(item.size), self.size(item.video_size), ""))
         count = sum(len(folder.files) for folder in folders)
-        size = sum(folder.size for folder in folders)
-        video = sum(folder.video_size for folder in folders)
-        self.summary.set(f"waiting: {count} GIF(s) in {len(folders)} folder(s) · "
-                         f"{self.size(size)} -> {self.size(video)}"
-                         + (f" · {left_alone} more in downloader folders that accept leaves alone"
-                            if left_alone else ""))
-        self.hooks.counted(count)
+        if job is not None:
+            self.message.set(f"{count} GIF(s) in {len(folders)} folder(s) · "
+                             f"{self.size(sum(f.size for f in folders))} -> "
+                             f"{self.size(sum(f.video_size for f in folders))}"
+                             + (f" · {left_alone} more in downloader folders that accept leaves alone"
+                                if left_alone else ""))
         return count
+
+    def sorted(self, folders: list[ReviewFolder]) -> list[ReviewFolder]:
+        """Sort the folders by the chosen column.
+
+        Args:
+            folders: Folders.
+
+        Returns:
+            The folders in the order of :attr:`order`.
+        """
+        column, descending = self.order
+        keys: dict[str, Callable[[ReviewFolder], object]] = {
+            "#0": lambda f: f.path, "gifs": lambda f: len(f.files), "gif": lambda f: f.size,
+            "video": lambda f: f.video_size, "accept": lambda f: (f.action, f.path)}
+        return sorted(folders, key=keys[column], reverse=descending)  # type: ignore[arg-type]
+
+    def sort(self, column: str) -> str:
+        """Sort the folders by a column; a second click turns the order round.
+
+        Args:
+            column: Column name (``#0`` for the folder).
+
+        Returns:
+            The column.
+        """
+        current, descending = self.order
+        self.order = (column, not descending if current == column else column != "#0")
+        job = self.job()
+        self.show(job.folders if job else [], job.left_alone if job else 0)
+        return column
 
     @staticmethod
     def size(value: int) -> str:
@@ -222,6 +365,17 @@ class ReviewPanel:
             return iid[2:] if iid.startswith("d:") else os.path.dirname(iid[2:])
         return None
 
+    def filters(self) -> list[str]:
+        """Return the job's smallest GIF size as an option.
+
+        Returns:
+            ``["--min-size", size]``, or nothing for a job without it.
+        """
+        job = self.job()
+        if job is None or not job.entry.spec.min_size:
+            return []
+        return ["--min-size", JobSpec.size_text(job.entry.spec.min_size)]
+
     # -- buttons -----------------------------------------------------------
     def _play(self, key: str, fallback: str, kind: str) -> list[str]:
         """Open the selected GIFs or their videos with a ``[review]`` program.
@@ -235,16 +389,14 @@ class ReviewPanel:
             Messages of the opener.
         """
         files = self.selected_files()
-        if not files:
+        job = self.job()
+        if not files or job is None:
             self.message.set("select one or more GIFs (open a folder with the arrow)")
             return []
         opener = self.hooks.opener(self.hooks.config().get("review", key) or fallback)
-        texts = []
-        for gif in files:
-            folder = self.folders.get(os.path.dirname(gif))
-            item = next((i for i in folder.files if i.gif == gif), None) if folder else None
-            if item is not None:
-                texts.append(opener.open(item.gif if kind == "gif" else item.video))
+        known = {item.gif: item for folder in job.folders for item in folder.files}
+        texts = [opener.open(known[gif].gif if kind == "gif" else known[gif].video)
+                 for gif in files if gif in known]
         self.message.set(texts[-1] if texts else "")
         return texts
 
@@ -299,26 +451,30 @@ class ReviewPanel:
         return self.console.run(args, f"mediatools shrink --media gif --reject ({len(files)} GIF(s))")
 
     def accept_folder(self) -> bool:
-        """Run ``shrink FOLDER --media gif --accept`` for the folder of the selection.
+        """Run ``shrink FOLDER --media gif --accept`` (job's ``--min-size``) for the selected folder.
 
         Returns:
             True if the command was started.
         """
         folder = self.selected_folder()
-        if folder is None:
+        job = self.job()
+        if folder is None or job is None:
             self.message.set("select a folder")
             return False
-        return self.console.run(["shrink", folder, "--media", "gif", "--accept"],
+        if os.path.abspath(folder) == os.path.abspath(job.entry.spec.root):
+            self.message.set("this is the job folder: Accept folder takes the whole job")
+        return self.console.run(["shrink", folder, "--media", "gif", "--accept", *self.filters()],
                                 "mediatools shrink <folder> --media gif --accept")
 
-    def accept_all(self) -> bool:
-        """Run ``shrink ROOT --media gif --accept`` for the whole collection.
+    def accept_job(self) -> bool:
+        """Run ``shrink ROOT --media gif --accept`` (with its ``--min-size``) for the chosen job.
 
         Returns:
             True if the command was started.
         """
-        if not self.root:
-            self.message.set("load the list first")
+        job = self.job()
+        if job is None:
+            self.message.set("choose a job with waiting GIFs first")
             return False
-        return self.console.run(["shrink", self.root, "--media", "gif", "--accept"],
-                                "mediatools shrink <collection> --media gif --accept")
+        return self.console.run(["shrink", job.entry.spec.root, "--media", "gif", "--accept",
+                                 *self.filters()], "mediatools shrink <job folder> --media gif --accept")

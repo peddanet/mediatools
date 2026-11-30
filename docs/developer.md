@@ -314,7 +314,8 @@ loops.
 | `OriginFinder` | origin of a folder by the nearest downloader database above it (`medias`, `campaign`, `plain`), read-only, cached per folder |
 | `GifRecords` | table `gifs` in the folder's shrink database; SHA-256 of a file |
 | `GifRejecter` | `shrink --media gif --reject`: finds every name of the GIFs in the collection, deletes each `.mp4` name if it is the recorded video, marks every name `rejected` (since 1.28.0) |
-| `ReviewList`, `ReviewFolder`, `ReviewFile` | read-only list of the GIFs with status `converted` per folder from the folder databases: hard links once, missing files left out, folders of the `medias` downloader only counted; heartbeat for the GUI (since 1.28.0) |
+| `ReviewList`, `ReviewFolder`, `ReviewFile` | read-only list of the GIFs with status `converted` per folder from the folder databases, for the set of a job (root, smallest size, since 1.28.1): hard links once, missing files left out, folders of the `medias` downloader only counted; heartbeat for the GUI (since 1.28.0) |
+| `ReviewJobs`, `JobResults` | every remembered shrink job (`JobRegistry`) with the waiting GIFs of its set; video jobs and missing folders get a note; distinct total of all jobs (since 1.28.1) |
 | `GifCommitter` | steps per inode with all scanned names; further names of the inode (e.g. `_flat`), plan as JSON, checked removal (every name still the same inode, every `.mp4` name the same video): `.mp4` hard links for further names, symlink for folders of the `campaign` downloader, delete elsewhere |
 | `GifShrinker` | `shrink --media gif`: subclass of `Shrinker` - planning from the GIF scan, `_prepare`/`_complete` per GIF (records in `gifs`, no `files`/`failures`), own summary; background, signals, stop/reload, queue, display, result table and ledger are inherited (since 1.23.0) |
 | `GifEncoder` | encoder interface of `Shrinker` (`encode`, `failure`, `abort`, `clone`) around `GifConverter`, one per parallel slot |
@@ -365,7 +366,7 @@ with `set_defaults`; `Cli.run` calls it with the directory check, so `Cli` needs
 | `FormStore` | last values per form in `state/gui.json` |
 | `DesktopEntry`, `Opener` | menu entry (`.desktop`) with check and repair, `xdg-open` or a chosen command (`Opener.from_command`, since 1.28.0) |
 | `MimeApps` | programs whose `.desktop` entry declares a MIME type (XDG application folders, first entry of a name wins, `Exec` without field codes) (since 1.28.0) |
-| `ReviewPanel`, `ReviewHooks` | review window: the list loaded in a thread with heartbeat, play with the `[review]` programs, *Reject* / *Accept folder* / *Accept all...* as command lines in its output pane; reports the count for the button *Review N GIFs...* (since 1.28.0) |
+| `ReviewPanel`, `ReviewHooks` | review window: the jobs on the left (grey: nothing to review), the waiting GIFs of the chosen job on the right, loaded in a thread with heartbeat, sortable; play with the `[review]` programs, *Reject* / *Accept folder* / *Accept job...* as command lines in its output pane; reports the count for the button *Review N GIFs...* (since 1.28.0; by job since 1.28.1) |
 | `Appearance` | ttk style on `clam`, font scale and scheme `auto`/light/dark (`[gui]`), follows the desktop |
 | `SystemLook` | scheme and accent colour of the desktop from the XDG settings portal (`gdbus`) |
 | `JobList` | list of the shrink jobs with progress, scrollable; selection fills the shrink form; *Remove*, *Remove finished* (`JobRegistry.remove`) |

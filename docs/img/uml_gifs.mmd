@@ -86,6 +86,25 @@ classDiagram
     +video_ok(path, size)
     +reject(root, paths, prompt)
   }
+  class JobResults {
+    +entry
+    +folders
+    +left_alone
+    +note
+    +gif()
+    +waiting()
+    +reviewable()
+    +init(entry, folders, left_alone, note)
+  }
+  class ReviewJobs {
+    +db_name
+    +registry
+    +init(db_name, registry)
+    +default_registry()
+    +jobs()
+    +load(item, heartbeat)
+    +total(items)
+  }
   class ReviewFile {
     +gif
     +video
@@ -104,9 +123,10 @@ classDiagram
   class ReviewList {
     +root
     +db_name
+    +min_size
     +left_alone
     +HEARTBEAT
-    +init(root, db_name)
+    +init(root, db_name, min_size)
     +load(heartbeat)
     +waiting(folder, row, seen)
   }
@@ -152,6 +172,9 @@ classDiagram
   GifRejecter --> GifCommand
   GifRejecter ..> GifRecords
   GifRejecter ..> Item
+  JobResults ..> ReviewFolder
+  ReviewJobs ..> JobResults
+  ReviewJobs ..> ReviewList
   ReviewFolder ..> ReviewFile
   ReviewList ..> GifRecords
   ReviewList ..> OriginFinder
