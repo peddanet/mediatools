@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.4] - 2026-12-01
+
 ### Fixed
 - GUI review: *Reject* passes the job folder, so every name of the GIF's
   data in the whole job is found. Before, the search ran below
