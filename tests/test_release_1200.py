@@ -195,6 +195,11 @@ def test_converter_checks(tmp_path: Path) -> None:
     clear = make_gif(tmp_path / "t.gif", transparent=True)
     ok, reason = converter.convert(str(clear), str(tmp_path / "t.mp4"))
     assert not ok and reason.startswith("transparent")
+    tiny = tmp_path / "tiny.gif"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=48x40:r=5:d=1",  # nosec
+                    str(tiny)], check=True, timeout=120)
+    ok, reason = converter.convert(str(tiny), str(tmp_path / "tiny.mp4"))
+    assert not ok and reason.startswith("small: 48x40 pixels")
     bad = tmp_path / "bad.gif"
     bad.write_bytes(b"GIF89a broken")
     ok, reason = converter.convert(str(bad), str(tmp_path / "bad.mp4"))
@@ -212,8 +217,9 @@ def test_converter_larger_and_frames(tmp_path: Path, monkeypatch: pytest.MonkeyP
     """
     converter = GifConverter()
     gif = make_gif(tmp_path / "a.gif", seconds=1.0)
+    real = converter.decoded_frames
     with monkeypatch.context() as patch:          # not monkeypatch.undo(): that also undoes the test folders
-        patch.setattr(converter, "packets", lambda _path: 99)
+        patch.setattr(converter, "decoded_frames", lambda path: 99 if path.endswith(".gif") else real(path))
         ok, reason = converter.convert(str(gif), str(tmp_path / "a.mp4"))
         assert not ok and "decodable frame(s), the GIF 99" in reason
     with monkeypatch.context() as patch:

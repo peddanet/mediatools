@@ -22,7 +22,7 @@ class GifRecords:
       still there,
     * ``committed`` - the GIF was removed (or replaced by a link to the
       video),
-    * ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
+    * ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
       ``reason`` says why.
 
     Schema::

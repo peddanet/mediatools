@@ -8830,16 +8830,18 @@ Args:
 **`pending`**
 
 ~~~text
-pending(item: Item) -> bool
+pending(item: Item, retry_failed: bool = False) -> bool
 
 Tell whether a GIF still has to be converted.
 
 Args:
     item: Scan item.
+    retry_failed: Also GIFs whose last attempt failed.
 
 Returns:
-    True for new GIFs and for GIFs whose last attempt was made on a
-    file of another size; never for folders of a downloader with a ``medias`` table.
+    True for new GIFs, for GIFs whose last attempt was made on a file
+    of another size and, with ``retry_failed``, for failed GIFs; never
+    for folders of a downloader with a ``medias`` table.
 ~~~
 
 **`_record_all`**
@@ -8868,20 +8870,118 @@ Returns:
     ``(item, status, reason)``.
 ~~~
 
-**`convert`**
+**`_convert_item`**
 
 ~~~text
-convert(self, items: list[Item], jobs: int, log: logging.Logger) -> int
+_convert_item(self, item: Item) -> tuple[Item, str, str]
 
-Convert the pending GIFs, several at a time.
+Convert one GIF file (body of :meth:`_convert_one`).
+
+Args:
+    item: Scan item.
+
+Returns:
+    ``(item, status, reason)``; ``interrupted`` is not recorded.
+~~~
+
+**`on_signal`**
+
+~~~text
+on_signal(self, signum: int, _frame: object = None) -> None
+
+First Ctrl+C: stop after the running GIFs; second Ctrl+C, SIGTERM, SIGHUP: abort them.
+
+Same contract as ``shrink``. Only flags are set and ffmpeg is told
+to stop; an aborted GIF is not recorded and is tried again next time.
+
+Args:
+    signum: Number of the received signal.
+~~~
+
+**`_progress`**
+
+~~~text
+_progress(
+    self,
+    done: int,
+    total: int,
+    done_bytes: int,
+    total_bytes: int,
+    saved: int,
+    start: float,
+) -> None
+
+Log one progress line with the files in work.
+
+Args:
+    done: Files finished in this run.
+    total: Files of this run.
+    done_bytes: Bytes finished in this run.
+    total_bytes: Bytes of this run.
+    saved: Bytes saved in this run.
+    start: Start of this run (monotonic).
+~~~
+
+**`_announce`**
+
+~~~text
+_announce(
+    self,
+    items: list[Item],
+    retry_failed: bool,
+    log: logging.Logger,
+) -> list[Item]
+
+Report earlier runs and pick the GIFs of this run.
 
 Args:
     items: Scan result.
-    jobs: Parallel encodes; 0 = a quarter of the CPU threads.
+    retry_failed: Also GIFs whose last attempt failed.
     log: Logger.
 
 Returns:
-    0, or 1 if a GIF failed.
+    The GIFs to convert now.
+~~~
+
+**`_account`**
+
+~~~text
+_account(
+    self,
+    result: tuple[Item, str, str],
+    tally: Counter,
+    log: logging.Logger,
+) -> None
+
+Count and log one finished GIF.
+
+Args:
+    result: ``(item, status, reason)`` from :meth:`_convert_one`.
+    tally: Counts per status plus ``done``, ``bytes`` and ``saved``.
+    log: Logger.
+~~~
+
+**`convert`**
+
+~~~text
+convert(
+    self,
+    items: list[Item],
+    jobs: int | None,
+    log: logging.Logger,
+    retry_failed: bool = False,
+) -> int
+
+Convert the pending GIFs, several at a time, with the shrink signal contract.
+
+Args:
+    items: Scan result.
+    jobs: Parallel encodes; None or 0 = a quarter of the CPU threads.
+    log: Logger.
+    retry_failed: Also GIFs whose last attempt failed.
+
+Returns:
+    0, 1 if a GIF failed, 130 if stopped by Ctrl+C or a signal.
 ~~~
 
 **`commit`**
@@ -9076,9 +9176,13 @@ of their size. Every frame keeps its own display time
 pixel. ``fps-num=25`` only tells the rate control what to expect: SVT-AV1
 refuses the 100 fps that GIF time stamps can look like.
 
-A result counts only if it decodes, has as many frames as the GIF and
-is smaller than the GIF. GIFs with transparent pixels are not converted:
-MP4 video has no transparency.
+A result counts only if it decodes, has as many frames as the decoded
+GIF and is smaller than the GIF. GIFs with transparent pixels are not
+converted: MP4 video has no transparency.
+
+ffmpeg and ffprobe run in a session of their own, so a Ctrl+C in the
+terminal reaches only mediatools, which decides what happens
+(:meth:`abort`).
 
 Attributes:
     ffmpeg: ffmpeg executable.
@@ -9113,6 +9217,28 @@ Returns:
     The finished process (output captured as text).
 ~~~
 
+**`stopped`**
+
+~~~text
+stopped(self) -> bool
+
+Tell whether :meth:`abort` was called.
+
+Returns:
+    True after an abort.
+~~~
+
+**`abort`**
+
+~~~text
+abort(self) -> None
+
+Kill every running ffmpeg/ffprobe and refuse new ones.
+
+The GIFs in work end with the reason ``interrupted``; their
+temporary files are removed, nothing else is touched.
+~~~
+
 **`packets`**
 
 ~~~text
@@ -9141,6 +9267,20 @@ Returns:
     Number of decoded frames, 0 if it does not decode.
 ~~~
 
+**`dimensions`**
+
+~~~text
+dimensions(self, path: str) -> tuple[int, int]
+
+Width and height of the first video stream.
+
+Args:
+    path: GIF or video.
+
+Returns:
+    ``(width, height)``, ``(0, 0)`` if unknown.
+~~~
+
 **`transparent`**
 
 ~~~text
@@ -9153,6 +9293,35 @@ Args:
 
 Returns:
     True if the alpha channel falls below 255 anywhere.
+~~~
+
+**`refusal`**
+
+~~~text
+refusal(self, gif: str) -> str
+
+Reason why a GIF is not converted at all, or "".
+
+Args:
+    gif: Source GIF.
+
+Returns:
+    ``small: ...``, ``transparent: ...``, ``interrupted: ...`` or "".
+~~~
+
+**`_encode`**
+
+~~~text
+_encode(self, gif: str, tmp: str) -> str
+
+Encode to ``tmp`` and check the result.
+
+Args:
+    gif: Source GIF.
+    tmp: Temporary video path.
+
+Returns:
+    "" if the video passed every check, else the reason.
 ~~~
 
 **`convert`**
@@ -9171,7 +9340,7 @@ Args:
 
 Returns:
     ``(True, "")`` or ``(False, reason)``; the reason starts with
-    ``transparent``, ``larger`` or ``failed``.
+    ``small``, ``transparent``, ``larger``, ``failed`` or ``interrupted``.
 ~~~
 
 ### `OriginFinder` (`mediatools.gifs.origin`) {.unnumbered}
@@ -9277,7 +9446,7 @@ touched. Statuses:
   still there,
 * ``committed`` - the GIF was removed (or replaced by a link to the
   video),
-* ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
+* ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
   ``reason`` says why.
 
 Schema::
