@@ -8685,6 +8685,9 @@ and there are hardly any GIFs); in folders of a downloader with
 ``campaign`` tables the GIF becomes a symbolic link to the video, so the
 downloader still finds ``x.gif``; everywhere else the GIF is deleted.
 
+``--convert`` and ``--commit`` keep the computer from sleeping while
+they run (:class:`SleepInhibitor`, as ``shrink`` does).
+
 A GIF that shows up again after ``--commit`` with the recorded SHA-256
 (a downloader fetched it again) is not converted twice: it is marked
 ``converted`` again, reported, and goes with the next ``--commit``.

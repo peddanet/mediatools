@@ -913,7 +913,8 @@ defaults of systemd allow `org.freedesktop.login1.inhibit-block-sleep` for
 active and inactive local sessions and `-idle` for everyone (see
 `/usr/share/polkit-1/actions/org.freedesktop.login1.policy`). If
 the lock is refused or `systemd-inhibit` is missing, shrink logs a warning
-and runs anyway.
+and runs anyway. `gif --convert` and `gif --commit` take the same lock
+(reason `mediatools gif`) since 1.21.0.
 
 ## Database
 
@@ -1943,6 +1944,11 @@ encoded a second time: the row goes back to `converted` with the reason
 `downloaded again after commit`, the run reports the number, and the next
 `--commit` removes the file again. A different file with the same name is
 treated as a new GIF.
+
+**Sleep.** `--convert` and `--commit` hold a systemd inhibitor lock
+against sleep and idle for their whole run, like `shrink` (see [Sleep and
+idle lock](#sleep-and-idle-lock)); wrapping them in `systemd-inhibit` is not
+needed. The report without options takes no lock.
 
 Symbolic links are skipped by every mediatools scan, so the links in the
 folders of the `campaign` downloader are neither shrunk nor flattened nor counted as duplicates.
