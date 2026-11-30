@@ -5,6 +5,24 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.2] - 2026-11-30
+
+### Fixed
+- Databases opened read-only (the GIF rows of a folder, the downloader
+  databases that decide what `--accept` does) are addressed by a
+  percent-encoded URI. Before, a folder path with `%` failed with "unable
+  to open database file", and a path with `#` or `?` made SQLite open -
+  and possibly create empty - another file at the cut-off path: the rows
+  read as empty and a downloader folder below such a path was not
+  recognised, so `--accept` would have deleted its GIFs instead of leaving
+  them alone or linking them.
+- GUI review: a folder database that cannot be read no longer ends the
+  whole load; the summary names the number and a report in
+  `<state>/reports/` lists the folders.
+- GUI review: no column stretches any more - each keeps the width it is
+  dragged to, and both lists scroll sideways; before, the first column
+  could not be narrowed and squeezed the others.
+
 ## [1.28.1] - 2026-11-30
 
 ### Fixed

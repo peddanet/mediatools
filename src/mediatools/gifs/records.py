@@ -91,7 +91,7 @@ class GifRecords:
         """
         if not self.database.exists():
             return {}
-        conn = sqlite3.connect(f"file:{self.database.path}?mode=ro", uri=True, timeout=30)
+        conn = sqlite3.connect(ShrinkDatabase.readonly_uri(self.database.path), uri=True, timeout=30)
         try:
             rows = conn.execute(f"SELECT {', '.join(self.COLUMNS)} FROM gifs").fetchall()  # nosec B608
         except sqlite3.OperationalError:

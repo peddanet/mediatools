@@ -5,6 +5,8 @@ import contextlib
 import os
 import sqlite3
 
+from mediatools.shrink.database import ShrinkDatabase
+
 
 class OriginFinder:
     """Classifies folders by the downloader database found above them.
@@ -56,7 +58,7 @@ class OriginFinder:
             with open(path, "rb") as handle:
                 if handle.read(16) != b"SQLite format 3\x00":
                     return None
-            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            conn = sqlite3.connect(ShrinkDatabase.readonly_uri(path), uri=True, timeout=5)
         except (OSError, sqlite3.Error):
             return None
         try:

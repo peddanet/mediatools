@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import pathlib
 import shutil
 import sqlite3
 from collections.abc import Iterator
@@ -86,6 +87,23 @@ class ShrinkDatabase:
         self._failures: dict[str, tuple[int, str]] | None = None
 
     # -- helpers ---------------------------------------------------------
+    @staticmethod
+    def readonly_uri(path: str) -> str:
+        """Return the SQLite URI that opens a file read-only.
+
+        The path is percent-encoded: a bare ``file:<path>?mode=ro`` breaks
+        on ``%`` (decoded as an escape: "unable to open database file") and
+        on ``#`` or ``?`` (SQLite cuts the path there, opens - and may
+        create - another file, without ``mode=ro``) (fixed in 1.28.2).
+
+        Args:
+            path: Database file.
+
+        Returns:
+            ``file:///...?mode=ro``, for ``sqlite3.connect(..., uri=True)``.
+        """
+        return pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+
     @staticmethod
     def mtime_text(path: str) -> str:
         """Format the mtime of a file as stored in the database.

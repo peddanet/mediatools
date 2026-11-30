@@ -19,12 +19,14 @@ class JobResults:
         folders: Folders with waiting GIFs (empty if none or not looked at).
         left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
         note: Why the job cannot be reviewed (``video job``, ``folder missing``), or empty.
+        unreadable: Folders whose database could not be read (since 1.28.2).
     """
 
     entry: JobEntry
     folders: list[ReviewFolder] = field(default_factory=list)
     left_alone: int = 0
     note: str = ""
+    unreadable: list[str] = field(default_factory=list)
 
     @property
     def gif(self) -> bool:
@@ -108,7 +110,28 @@ class ReviewJobs:
         listing = ReviewList(item.entry.spec.root, self.db_name, item.entry.spec.min_size)
         item.folders = listing.load(heartbeat)
         item.left_alone = listing.left_alone
+        item.unreadable = listing.unreadable
         return item
+
+    @staticmethod
+    def report(items: list[JobResults], path: str) -> int:
+        """Write the folders whose database could not be read, one per line.
+
+        Args:
+            items: Loaded jobs.
+            path: Report file (created with mode 600; nothing is written
+                when every database was read).
+
+        Returns:
+            Number of such folders (each once).
+        """
+        folders = sorted({folder for item in items for folder in item.unreadable})
+        if folders:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write("".join(folder + "\n" for folder in folders))
+        return len(folders)
 
     @staticmethod
     def total(items: list[JobResults]) -> int:

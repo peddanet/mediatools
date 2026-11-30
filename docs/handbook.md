@@ -1995,7 +1995,11 @@ of a job are found in the folder databases by that set: each GIF has one
 row there, whichever run converted it, so jobs whose sets overlap (a folder
 and a subfolder of it) show the same GIF in both. The button *Review N
 GIFs...* next to *New job...* appears while GIFs wait in any job. The jobs
-are read in the background; nothing is changed by reading them.
+are read in the background; nothing is changed by reading them. A folder
+database that cannot be read is skipped: the summary line names how many,
+and the report `<state>/reports/review-unreadable_<time>.txt` (mode 600)
+lists their folders (since 1.28.2). Every column keeps the width it is
+dragged to; a wide content scrolls sideways.
 
 | Button | What it does |
 |---|---|
@@ -2479,6 +2483,7 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
+| `test_release_1282.py` | read-only databases in folders with `%`, `#`, `?` in the path (rows read, downloader recognised, no file created at a cut-off path), an unreadable database reported, columns without stretch |
 | `test_release_1281.py` | review by job: every job listed, results of its own set (root, `--min-size`), video jobs and missing folders grey, choosing, sorting, the job folder by name, accept with the job's filter, the count of the button |
 | `test_release_1280.py` | review: list per folder (hard links once, stale rows and `medias` folders left out), reject of every name, a foreign video left alone, accept below a folder with a further name in `_flat`, `--reject` not in the shrink form, programs from `.desktop` entries, opener commands, review window and its button |
 | `test_release_1270.py` | Settings dialog: every template key has one field, checks per kind, only changed keys written with comments kept, unreadable file, flags, privacy lists via `xdg-open`, folders and move of old data; menu *Maintenance* |
@@ -2577,6 +2582,11 @@ including the maximum name length.
 `#` starts a comment; `mediatools.ini` is read with Python's `configparser`.
 [configparser: supported INI file structure](https://docs.python.org/3/library/configparser.html)
 
+**SQLite URI filename** -- `file:` address of a database with options such
+as `?mode=ro` (read only); in its path `?`, `#` and `%` must be written
+as `%3f`, `%23` and `%25`, otherwise SQLite reads another path.
+[SQLite: URI filenames](https://www.sqlite.org/uri.html)
+
 **xdg-open** -- opens a file or folder with the application the desktop
 has chosen for its type (text editor, file manager).
 [xdg-open manual](https://portland.freedesktop.org/doc/xdg-open.html)
@@ -2654,3 +2664,4 @@ Link check of 2026-11-03. "verified" = page content retrieved on that date.
 | [JSON Lines](https://jsonlines.org/) | standard reference, not retrieved in this session |
 | [Python configparser](https://docs.python.org/3/library/configparser.html) | retrieved 2026-11-30: section "Supported INI File Structure" |
 | [xdg-open manual](https://portland.freedesktop.org/doc/xdg-open.html) | retrieved 2026-11-30 |
+| [SQLite: URI filenames](https://www.sqlite.org/uri.html) | retrieved 2026-11-30: escaping of `?`, `#` and `%HH` in the path |

@@ -198,7 +198,7 @@ directory, configuration -- lives in `core`.
 
 | Class | Responsibility |
 |---|---|
-| `ShrinkDatabase` | database per directory (name configurable), matching by file name, schema migration, UPSERT; `own()` gives a directory a file of its own when the file is shared (hard links) or holds rows of other directories (since 1.17.5) |
+| `ShrinkDatabase` | database per directory (name configurable), matching by file name, schema migration, UPSERT; `own()` gives a directory a file of its own when the file is shared (hard links) or holds rows of other directories (since 1.17.5); `readonly_uri()` builds the percent-encoded `file:` URI for read-only connections - never write `f"file:{path}?mode=ro"`, a path with `%`, `#` or `?` breaks it (since 1.28.2) |
 | `DatabaseRenamer` | one-time renaming of databases and their backups, never overwrites |
 | `DatabaseCommand` | the commands `rename-db` and `db-check` (moved out of `Cli` in 1.17.5); `db-check` counts shared database files and rows of other directories, `--fix` calls `ShrinkDatabase.own()` per directory |
 | `HevcEncoder` | ffmpeg in its own process group, progress, abort, validation of exit code, size (at least 2 % of the input), stream, duration and full decode of the output (`DecodeCheck.verify`); message file kept on failure |
