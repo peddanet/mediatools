@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-11-30
+
 ### Added
 - `mediatools shrink --media gif` converts animated GIFs as a shrink run:
   background run, `attach`, `status`, `stop` (after the current files) and
