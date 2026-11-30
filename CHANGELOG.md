@@ -5,6 +5,32 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-11-30
+
+### Added
+- GUI: *Maintenance > Settings...* (Ctrl+,) edits `mediatools.ini` in
+  sections (Collection, Shrink: videos, Shrink: GIFs, Broken and backup,
+  Flatten, Snapshot, Appearance, Update) with a field per key. Every value
+  is checked the way the command that reads it checks it; a refused value
+  is marked and nothing is written. *Save* writes only the changed keys and
+  keeps the comments of the file; text size and colour scheme take effect
+  at once. `[shrink] db_name` is only shown: *Rename databases...* changes
+  it together with the existing databases. *Edit file...* opens the file
+  as text.
+- GUI: the privacy lists are reachable in the GUI for the first time:
+  *Settings > Privacy* shows paths and entries and opens the deny or allow
+  list with the desktop's text editor (`xdg-open`; a missing list is
+  created with mode 600).
+
+### Changed
+- GUI: the menu *Maintenance* holds *Settings...*, *Check databases...*,
+  *Rename databases...*, *Log and report files...*, *Update...* and the two
+  entries for the application menu, which moved there from the menu
+  *mediatools*. The windows *config* and *where* are gone: the INI text
+  editor opens from *Settings > Edit file...*, the folders of `where`
+  (with *Move old data* = `where --migrate`) are *Settings > Folders*.
+  The command line is unchanged.
+
 ## [1.26.0] - 2026-11-30
 
 ### Added

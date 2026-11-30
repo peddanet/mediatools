@@ -26,6 +26,7 @@ from mediatools.gui.formstore import FormStore
 from mediatools.gui.jobdialog import JobDialog
 from mediatools.gui.joblist import JobList
 from mediatools.gui.savingspanel import SavingsPanel
+from mediatools.gui.settingsdialog import SettingsDialog, SettingsHooks
 from mediatools.gui.shrinkpanel import ShrinkPanel
 from mediatools.gui.toolwindow import ToolWindow, ToolWindows
 from mediatools.gui.updatebar import UpdateBar
@@ -41,7 +42,7 @@ class MediaToolsApp:
     *Jobs* open the job dialog for a new shrink job of videos or GIFs
     (:class:`JobDialog`); every further command has a form in a window of
     its own (:class:`ToolWindow`), opened from the menus *Jobs*, *Reports*
-    and *Maintenance* (:attr:`ToolWindows.MENUS`); *savings*, *config* and *files* are
+    and *Maintenance* (:attr:`ToolWindows.MENUS`); *savings* and *files* are
     panels in such windows. Closing such a window only hides it: a command
     running in it goes on. ``status``, ``stop`` and ``reload`` are buttons
     of the monitor; ``attach`` is replaced by it. Every command runs as a
@@ -54,6 +55,12 @@ class MediaToolsApp:
     (default, followed live), light or dark (:class:`Appearance`); a newly
     installed release is noticed (checked every :attr:`UPDATE_SECONDS`) and
     a restart offered in a bar above the tabs.
+
+    Since 1.27.0: *Maintenance > Settings...* (Ctrl+,) edits the
+    configuration in sections (:class:`SettingsDialog`) and holds the
+    privacy lists and the folders of ``where``; the INI text editor
+    (:class:`ConfigPanel`) opens from its *Edit file...*. The entries of the
+    application menu moved from the menu *mediatools* to *Maintenance*.
 
     Since 1.13.1: the queue replaces the list of earlier jobs in the shrink
     tab; earlier jobs, the form and the queue editing are in the job
@@ -78,8 +85,8 @@ class MediaToolsApp:
         jobdialog: Earlier jobs and the shrink form (:class:`JobDialog`).
     """
 
-    PANEL_COMMANDS = ("status", "stop", "reload", "config", "savings", "queue")
-    """Subcommands covered by panels instead of a form."""
+    PANEL_COMMANDS = ("status", "stop", "reload", "config", "savings", "queue", "where")
+    """Subcommands covered by panels or the Settings dialog instead of a form."""
 
     UPDATE_SECONDS = 60
 
@@ -182,6 +189,14 @@ class MediaToolsApp:
         for name, panel in (("savings", SavingsPanel), ("config", ConfigPanel)):
             self.windows[name] = ToolWindow(self.root, name)
             panel(self.windows[name].body).frame.pack(fill="both", expand=True)
+        hooks = SettingsHooks(edit_file=functools.partial(self.windows.show, "config"),
+                              rename_db=functools.partial(self.windows.show, "rename-db"),
+                              saved=self.settings_saved, ask=ask)
+        window = self.windows["settings"] = ToolWindow(self.root, "settings", "900x620")
+        hooks.close = window.hide
+        settings = SettingsDialog(window.body, hooks=hooks)
+        settings.frame.pack(fill="both", expand=True)
+        window.on_show = settings.load            # the file as it is now (Ctrl++ writes it too)
         self.windows["files"] = ToolWindow(self.root, "files")
         FilesPanel(self.windows["files"].body, on_undo=self.undo_plan).frame.pack(fill="both", expand=True)
 
@@ -257,9 +272,6 @@ class MediaToolsApp:
         """Build the menu bar."""
         menubar = tk.Menu(self.root)
         program = tk.Menu(menubar, tearoff=False)
-        program.add_command(label="Add to application menu", command=self.install_desktop)
-        program.add_command(label="Remove from application menu", command=self.remove_desktop)
-        program.add_separator()
         program.add_command(label="Quit", accelerator="Ctrl+Q", command=self.close)
         menubar.add_cascade(label="mediatools", menu=program)
         jobs = tk.Menu(menubar, tearoff=False)
@@ -271,8 +283,10 @@ class MediaToolsApp:
         for title in ("Reports", "Maintenance"):
             menus[title] = tk.Menu(menubar, tearoff=False)
         for name in self.windows:
-            menus[self.windows.menu_of(name)].add_command(label=f"{name}...",
-                                                          command=functools.partial(self.windows.show, name))
+            if self.windows.menu_of(name) != "Maintenance":
+                menus[self.windows.menu_of(name)].add_command(
+                    label=f"{name}...", command=functools.partial(self.windows.show, name))
+        self._maintenance(menus["Maintenance"])
         for title, menu in menus.items():
             menubar.add_cascade(label=title, menu=menu)
         self.root.bind_all("<Control-n>", lambda _event: self.new_shrink("video"))
@@ -292,6 +306,40 @@ class MediaToolsApp:
         helpmenu.add_command(label="About", command=self.about)
         menubar.add_cascade(label="Help", menu=helpmenu)
         self.root.configure(menu=menubar)
+
+    def _maintenance(self, menu: tk.Menu) -> None:
+        """Fill the menu *Maintenance* in the order of :attr:`ToolWindows.MAINTENANCE`.
+
+        Args:
+            menu: The empty menu.
+        """
+        for name, label in ToolWindows.MAINTENANCE:
+            if name == "-":
+                menu.add_separator()
+            elif name in self.windows:
+                menu.add_command(label=label, accelerator="Ctrl+," if name == "settings" else "",
+                                 command=functools.partial(self.windows.show, name))
+        menu.add_separator()
+        menu.add_command(label="Add to application menu", command=self.install_desktop)
+        menu.add_command(label="Remove from application menu", command=self.remove_desktop)
+        self.root.bind_all("<Control-comma>", lambda _event: self.windows.show("settings"))
+
+    def settings_saved(self, changed: list[str], values: dict[str, str]) -> None:
+        """Apply saved appearance settings at once.
+
+        Text size and colour scheme take effect in the open window; every
+        other setting is read by the commands when they start.
+
+        Args:
+            changed: Names of the written keys (``section.key``).
+            values: All values as they are in the file now.
+        """
+        if "gui.scale" in changed:
+            self.appearance.scale = self.appearance.clamp(float(values["gui.scale"]))
+            self.appearance.apply()
+            self.root.event_generate("<<TextSize>>")
+        if "gui.theme" in changed:
+            self.appearance.set_theme(values["gui.theme"])
 
     @staticmethod
     def program_path() -> str:

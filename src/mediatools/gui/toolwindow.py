@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
+from typing import Callable
 
 
 class ToolWindow:
@@ -16,17 +17,22 @@ class ToolWindow:
         name: Command or panel name, shown in the title.
         window: The window (a Tk Toplevel).
         body: Frame that holds the form or panel.
+        on_show: Called before the window is shown, or None.
     """
 
-    def __init__(self, master: tk.Misc, name: str, size: str = "1100x760") -> None:
+    def __init__(self, master: tk.Misc, name: str, size: str = "1100x760",
+                 on_show: Callable[[], object] | None = None) -> None:
         """Build the window hidden.
 
         Args:
             master: Main window.
             name: Command or panel name.
             size: Start size ``WxH``.
+            on_show: Called each time before the window is shown (e.g. to
+                read a file again), or None.
         """
         self.name = name
+        self.on_show = on_show
         self.window = tk.Toplevel(master)
         self.window.withdraw()
         self.window.title(f"mediatools - {name}")
@@ -40,6 +46,8 @@ class ToolWindow:
 
     def show(self) -> None:
         """Show the window in front of the others."""
+        if self.on_show is not None:
+            self.on_show()
         self.window.deiconify()
         self.window.lift()
         self.window.focus_set()
@@ -62,10 +70,17 @@ class ToolWindows(dict):
 
     Attributes:
         MENUS: Commands and panels by menu; every other command is in *Jobs*.
+        MAINTENANCE: Entries of the menu *Maintenance* (see below).
     """
 
     MENUS = {"Reports": ("progress", "estimate", "savings"),
-             "Maintenance": ("config", "files", "where", "db-check", "rename-db", "update")}
+             "Maintenance": ("settings", "config", "db-check", "rename-db", "files", "update")}
+
+    MAINTENANCE = (("settings", "Settings..."), ("-", ""),
+                   ("db-check", "Check databases..."), ("rename-db", "Rename databases..."),
+                   ("files", "Log and report files..."), ("-", ""), ("update", "Update..."))
+    """Order and labels of the menu *Maintenance* (``-``: separator). ``config``
+    (the INI text) has no entry: it opens from *Edit file...* of the Settings dialog."""
 
     @classmethod
     def menu_of(cls, name: str) -> str:

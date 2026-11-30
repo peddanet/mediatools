@@ -263,8 +263,23 @@ yes =
         Raises:
             SystemExit: If an entry is not of the form ``Name=Abbreviation``.
         """
+        return self.parse_abbreviations(self.get("flatten", "abbreviations"))
+
+    @staticmethod
+    def parse_abbreviations(text: str) -> dict[str, str]:
+        """Parse the value of ``[flatten] abbreviations``.
+
+        Args:
+            text: Comma-separated entries ``Name=Abbreviation``.
+
+        Returns:
+            Mapping folder name to abbreviation.
+
+        Raises:
+            SystemExit: If an entry is not of the form ``Name=Abbreviation``.
+        """
         result: dict[str, str] = {}
-        for item in self.get("flatten", "abbreviations").split(","):
+        for item in text.split(","):
             item = item.strip()
             if not item:
                 continue

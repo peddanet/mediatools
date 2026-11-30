@@ -24,8 +24,8 @@ class CommandCatalog:
 
     SKIP = ("attach", "front", "gui", "privacy")
     """Subcommands that the GUI replaces (watching), that start it, or that
-    need a terminal (``privacy --edit`` opens a text editor; ``where`` shows
-    the lists too)."""
+    need a terminal (``privacy --edit`` opens a text editor; in the GUI the
+    lists are in *Maintenance > Settings... > Privacy*)."""
 
     def __init__(self, parser: argparse.ArgumentParser, program: list[str] | None = None):
         """Remember the parser.
