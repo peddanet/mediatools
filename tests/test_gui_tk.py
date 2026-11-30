@@ -371,14 +371,20 @@ def test_app_tabs_undo_about_and_close(root: tk.Tk, tmp_path: Path,
     answers = [False, True]
     app = MediaToolsApp(root, CommandCatalog(Cli().parser), FormStore(str(tmp_path / "g.json")),
                         ask=lambda _t, _x: answers.pop(0), refresh_ms=0)
-    tabs = [app.notebook.tab(tab, "text") for tab in app.notebook.tabs()]
-    assert tabs == ["shrink", "estimate", "update", "progress", "triage", "broken",
-                    "flatten", "sync", "rename-db", "db-check", "duplicates", "gif", "where", "snapshot", "savings",
-                    "config",
-                    "files"]
+    assert sorted(app.windows) == sorted(["estimate", "update", "progress", "triage", "broken",
+                                          "flatten", "sync", "rename-db", "db-check", "duplicates",
+                                          "gif", "where", "snapshot", "savings", "config", "files"])
+    assert not any(window.shown() for window in app.windows.values())
+    assert {name: app.windows.menu_of(name) for name in ("broken", "savings", "rename-db", "new")} == \
+        {"broken": "Jobs", "savings": "Reports", "rename-db": "Maintenance", "new": "Jobs"}
     app.undo_plan("/data/plans/p.json")
     assert app.forms["flatten"].values()["undo"] == "/data/plans/p.json"
-    assert app.notebook.tab(app.notebook.select(), "text") == "flatten"
+    assert app.windows["flatten"].shown() and not app.windows.show("nothing")
+    app.windows["flatten"].hide()
+    assert not app.windows["flatten"].shown()
+    app.new_shrink("gif")
+    assert app.jobdialog.form.values()["media"] == "gif"
+    app.jobdialog.window.withdraw()
     assert "logs and state:" in app.about_text()
     assert root.title() == "mediatools"                    # no version for launcher and dock
     assert any(isinstance(child, ttk.Label)

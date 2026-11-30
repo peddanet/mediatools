@@ -278,27 +278,30 @@ Every command also accepts an explicit path instead of `[collection] root`.
 
 ### gui
 
-`mediatools gui` opens a window with a tab per task; everything the
+`mediatools gui` opens the monitor window with menus for every further
+command (since 1.25.0); everything the
 command line can do, the window can do as well:
 
-![mediatools gui: the shrink tab](docs/img/gui_shrink.png)
+![mediatools gui: the main window](docs/img/gui_shrink.png)
 
-* **shrink**: the state of the running shrink (as `status` and `attach`
-  show it), its progress lines with a progress bar, the space read, written
-  and freed by all runs, the end of its log, and the buttons *Stop after
-  current file* and *Reload installed release*. Below, the form that starts
-  a shrink. The shrink keeps running when the window is closed.
-* **update, progress, triage, flatten, sync, rename-db, db-check, duplicates, gif, snapshot**: one form
-  each with a field per option, the command line that will run (*Copy
-  command* puts it on the clipboard), *Run*, and *Preview* for commands
-  with `--dry-run`, `--list` or `--report-only`.
-* **savings**: freed space per session or per day, newest first, and the
-  total since the first shrunk file.
-* **config**: editor of `mediatools.ini` with its comments; *Save* checks
-  the file before writing; the effective values (file + defaults) beside it.
-* **files**: logs, reports, flatten plans and state files of the data
-  directory, newest first; *Use as flatten undo plan* puts a plan into the
-  flatten form.
+* **Main window**: the state of the running shrink (as `status` and
+  `attach` show it, also for a run started in a terminal), its progress
+  lines with a progress bar, the space read, written and freed by all runs,
+  the queue, the end of its log, and the buttons *Stop after current file*,
+  *Abort now* and *Reload installed release*. *New job...* opens the shrink
+  form for videos or GIFs. The shrink keeps running when the window is
+  closed.
+* **Menu Jobs**: triage, broken, flatten, sync, duplicates, gif, snapshot;
+  **menu Reports**: progress, estimate, savings; **menu Maintenance**:
+  config, files, where, db-check, rename-db, update. Each opens a window of
+  its own: a form with a field per option, the command line that will run
+  (*Copy command* puts it on the clipboard), *Run*, and *Preview* for
+  commands with `--dry-run`, `--list` or `--report-only`; *savings* shows
+  the freed space per session or per day, *config* is an editor of
+  `mediatools.ini` that checks the file before saving, *files* lists logs,
+  reports, flatten plans and state files (*Use as flatten undo plan* puts a
+  plan into the flatten form). *Close* only hides such a window; a command
+  running in it goes on.
 
 The forms are read from the command line itself, so they always have the
 same options. Every command runs as `python -m mediatools ...` with the

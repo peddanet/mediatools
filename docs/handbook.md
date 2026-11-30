@@ -88,7 +88,7 @@ a test folder, back up, then work (section "First steps").
 | `duplicates` | report videos stored more than once: identical files and likely copies; `--link` makes identical copies hard links | nothing (report and caches); with `--link` the names of identical copies |
 | `gif` | animated GIFs become AV1 videos (`x.gif` -> `x.mp4`); report, `--convert`, `--commit` | nothing (report); `x.mp4` and the `gifs` table (`--convert`); removes the GIFs (`--commit`) |
 | `savings` | freed space per session or per day, from the shrink logs | nothing |
-| `gui` | window with a tab per task; runs the commands above | `state/gui.json`, optional menu entry |
+| `gui` | monitor window with menus for every further command; runs the commands above | `state/gui.json`, optional menu entry |
 
 Shared rules, implemented once in `mediatools.core`:
 
@@ -608,7 +608,7 @@ The chosen job's arguments are used as if typed; a later `reload`
 continues the same job. With any argument, or without a terminal, the
 list is skipped.
 
-In the GUI (since 1.13.1) the shrink tab shows the **queue** in the order
+In the GUI (since 1.13.1) the main window shows the **queue** in the order
 of processing - the running job first, then the waiting jobs, each with
 folder, options and progress. Next to it:
 
@@ -633,7 +633,7 @@ command line. Settings (CRF, preset, order, jobs, threads) update the same
 job; other filters or another folder make a new job, because a job is
 defined by its folder and filters.
 
-Every part of a tab is separated from the next by a sash: drag it to give
+Every part of the main window is separated from the next by a sash: drag it to give
 the queue, the log or the console more room.
 
 Jobs run before 1.6.0 are taken once from the shrink logs: every log
@@ -2195,24 +2195,32 @@ journalctl --user -u mediatools-snapshot.service -n 50
 
 ## Purpose and layout
 
-`mediatools gui` opens one window with a tab per task. It adds no function
-of its own: every action is a command of the command line, run as a child
-process, or a request file that the command line uses as well (stop,
-reload). Command line and window therefore always behave the same.
+`mediatools gui` opens one window: the monitor of the shrink run and its
+queue (since 1.25.0; before, a row of tabs with one tab per command). It
+adds no function of its own: every action is a command of the command
+line, run as a child process, or a request file that the command line uses
+as well (stop, reload). Command line and window therefore always behave
+the same.
 
-![The shrink tab: state of the run, progress and space; Stop after current file, Abort now, Reload, Refresh, Open log; the queue in the order of processing with Continue, Stop then next, Add, Change, Remove, Up, Down; log end; output pane - each part resizable](img/gui_shrink.png){width=100%}
+![The main window: New job..., the menus Jobs, Reports, Maintenance; state of the run, progress and space; Stop after current file, Abort now, Reload, Refresh, Open log; the queue in the order of processing with Continue, Stop then next, Add, Change, Remove, Up, Down; log end; output pane - each part resizable](img/gui_shrink.png){width=100%}
 
-| Tab | Content |
+| Part | Content |
 |---|---|
-| shrink | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. *Add*/*Change* open the job dialog: all jobs so far and the shrink form |
-| savings | freed space per session or per day, newest first, and the total |
-| update, progress, triage, flatten, sync, rename-db, db-check, duplicates, gif, snapshot | form with every option, command line, *Run*, *Preview*, output pane |
-| config | editor of `mediatools.ini` (checked before saving) and the effective values |
-| files | `logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten |
+| main window | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. A run started in a terminal is shown as well |
+| *New job...*, menu *Jobs* > *Shrink videos...* (Ctrl+N), *Shrink GIFs...* | the job dialog: all jobs so far and the shrink form, `--media` set to videos or GIFs; *Add*/*Change* of the queue open it as well |
+| menu *Jobs* | triage, broken, flatten, sync, duplicates, gif, snapshot - each a form in a window of its own |
+| menu *Reports* | progress, estimate (forms), savings (freed space per session or per day, newest first, and the total) |
+| menu *Maintenance* | config (editor of `mediatools.ini`, checked before saving, and the effective values), files (`logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten), where, db-check, rename-db, update |
+
+A form window has every option, the command line, *Run*, *Preview* and an
+output pane. *Close* (or the close button of the window) only hides it: a
+command running in it goes on, and the window shows its output again when
+it is opened from the menu once more. A command added to the command line
+later appears in *Jobs* without a change of the GUI.
 
 ![The job dialog (Add, Change): every shrink job so far above, the shrink form with folder chooser and all options below; here changing waiting job 2](img/gui_jobs.png){width=100%}
 
-**Division of the shrink tab.** When the window opens, and after a change
+**Division of the main window.** When the window opens, and after a change
 of the text size, status, queue and output pane get the height they need -
 all buttons visible - and the log the rest. The status part grows with it
 when a run starts. Every sash can be moved with the mouse. The window opens
@@ -2232,11 +2240,11 @@ one line per row with the columns separated by tabs (Ctrl+C as well); on a
 status line both take its text. Nothing marked: *Copy* takes everything.
 The text goes to the clipboard of the desktop.
 
-`status`, `stop` and `reload` are buttons of the shrink tab; `attach` is
-replaced by the tab itself; `config --init/--path/--set` are covered by the
-editor.
+`status`, `stop` and `reload` are buttons of the main window; `attach` is
+replaced by the main window itself; `config --init/--path/--set` are
+covered by the editor.
 
-![A form: one field per option, the command line, Run and Preview](img/gui_sync.png){width=100%}
+![A form window (Jobs > sync...): one field per option, the command line, Run and Preview; Close hides it](img/gui_sync.png){width=100%}
 
 ## How a command runs
 
@@ -2264,8 +2272,8 @@ them by itself.
 
 A shrink started from the GUI moves into the background like on the
 command line (unless `--foreground` is ticked); closing the window does not
-stop it. Commands still running in a tab are interrupted when the window is
-closed, after a question.
+stop it. Commands still running in a form window are interrupted when the
+main window is closed, after a question.
 
 ## Appearance and updates
 
@@ -2293,14 +2301,14 @@ theme: flat surfaces, one accent colour for the selected tab, progress
 bars and the *Run* and *Continue* buttons; no extra package is needed.
 
 The window title is just "mediatools"; the running version stands in a
-line on the right below the tabs (and in *Help > About*). Launcher, dock and
+line on the right below the monitor (and in *Help > About*). Launcher, dock and
 window search show the title of an open window next to the menu entry
 "mediatools", so a version there would look like a second application.
 
 Every minute the window asks the installed release for its version (in
-the background). After `mediatools update` a bar above the tabs says which
+the background). After `mediatools update` a bar above the monitor says which
 release is installed and offers *Restart now*: the window closes (asking
-first if commands of its tabs still run) and opens again with the new
+first if commands of its form windows still run) and opens again with the new
 release. A shrink in the background is not affected.
 
 ## Requirements
