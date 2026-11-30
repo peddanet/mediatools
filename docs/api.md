@@ -9285,8 +9285,9 @@ Args:
     progress: Logs where the run stands (since 1.28.3), or None.
 
 Returns:
-    Counts ``removed``, ``linked``, ``skipped``, ``error`` and ``freed``
-    (bytes).
+    Counts ``removed``, ``linked``, ``skipped`` (changed or video
+    missing), ``kept`` (a further name cannot get its ``.mp4`` name,
+    since 1.28.4), ``error`` and ``freed`` (bytes).
 ~~~
 
 **`unchanged`**
@@ -9795,8 +9796,25 @@ Args:
     paths: GIF paths named by the user.
 
 Returns:
-    The items whose decided status is ``converted``, and the paths
-    that are not such a GIF.
+    The items to reject - decided ``converted``, or decided
+    ``rejected`` with a name still ``converted`` (a reject that
+    missed names outside its search tree, finished now; since
+    1.28.4) - and the paths that are not such a GIF.
+~~~
+
+**`outside`**
+
+~~~text
+outside(root: str, paths: list[str]) -> list[str]
+
+Return the GIFs that lie outside the searched tree.
+
+Args:
+    root: Searched tree.
+    paths: GIFs named by the user.
+
+Returns:
+    Paths not below ``root``.
 ~~~
 
 **`video_ok`**
@@ -9828,7 +9846,8 @@ Args:
 
 Returns:
     0 done or declined, 1 if a path was not a converted GIF or a
-    video could not be deleted.
+    video could not be deleted, 2 if a path lies outside ``root``
+    (nothing is changed then; since 1.28.4).
 ~~~
 
 ### `JobResults` (`mediatools.gifs.reviewjobs`) {.unnumbered}
@@ -9865,7 +9884,7 @@ Number of waiting GIFs.
 ~~~text
 reviewable(self) -> bool
 
-True if the job has results to review.
+True if the job has results to review (waiting or incompletely rejected GIFs).
 ~~~
 
 **`__init__`**
@@ -10009,12 +10028,24 @@ Attributes:
     video: Path of its video ``x.mp4``.
     size: GIF size in bytes.
     video_size: Video size in bytes.
+    key: Device and inode of the GIF's data.
+    rejected: True if another name of the same data is ``rejected``:
+        accept leaves it alone, and *Reject* finishes the reject of the
+        names still ``converted`` (since 1.28.4).
 ~~~
 
 **`__init__`**
 
 ~~~text
-__init__(self, gif: str, video: str, size: int, video_size: int) -> None
+__init__(
+    self,
+    gif: str,
+    video: str,
+    size: int,
+    video_size: int,
+    key: tuple[int, int] = (0, 0),
+    rejected: bool = False,
+) -> None
 
 Initialize self.  See help(type(self)) for accurate signature.
 ~~~
@@ -10047,12 +10078,20 @@ Attributes:
     files: The waiting GIFs, by name.
 ~~~
 
+**`waiting`**
+
+~~~text
+waiting(self) -> list[ReviewFile]
+
+The GIFs that wait for accept (not those rejected in part).
+~~~
+
 **`size`**
 
 ~~~text
 size(self) -> int
 
-Sum of the GIF sizes in bytes.
+Sum of the sizes of the waiting GIFs in bytes.
 ~~~
 
 **`video_size`**
@@ -10060,7 +10099,7 @@ Sum of the GIF sizes in bytes.
 ~~~text
 video_size(self) -> int
 
-Sum of the video sizes in bytes.
+Sum of the video sizes of the waiting GIFs in bytes.
 ~~~
 
 **`__init__`**
@@ -10093,9 +10132,12 @@ Return self==value.
 Collects the GIFs with status ``converted`` from the folder databases.
 
 Only the databases are read and the files looked at; nothing is
-changed. A GIF counts once even with several names (hard links), like in
-``--accept``; a GIF whose file or video is gone is left out (``--accept``
-would skip it as well). GIFs in folders of a downloader with a ``medias``
+changed. A GIF counts as waiting only if accept would take it: if any
+name of its data is ``rejected``, it is listed as rejected instead (the
+same decision as :meth:`GifCommand.settle`, since 1.28.4). A GIF
+counts once even with several names (hard links), like in
+``--accept``; a GIF whose file or video is gone is left out
+(``--accept`` would skip it as well). GIFs in folders of a downloader with a ``medias``
 table are left alone by ``--accept`` and only counted
 (:attr:`left_alone`).
 
@@ -10139,6 +10181,21 @@ Args:
 
 Returns:
     Folders with at least one waiting GIF, sorted by path.
+~~~
+
+**`keys`**
+
+~~~text
+keys(folder: str, rows: list[dict]) -> set[tuple[int, int]]
+
+Return device and inode of the GIFs of some rows.
+
+Args:
+    folder: Their folder.
+    rows: Rows.
+
+Returns:
+    Keys of the GIFs that still exist.
 ~~~
 
 **`waiting`**

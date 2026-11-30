@@ -360,7 +360,7 @@ def test_commit_skips_changed_and_taken(tmp_path: Path) -> None:
     committer.other_names(str(folder), [planned])                         # type: ignore[list-item]
     assert planned["others"] == [str(other)]
     done: list = []
-    assert committer.apply([planned], GifRecords.sha256, done.append)["skipped"] == 1   # type: ignore
+    assert committer.apply([planned], GifRecords.sha256, done.append)["kept"] == 1      # type: ignore
     assert gif.exists() and not done
     assert committer.apply([step(sha256="0")], GifRecords.sha256, done.append)["skipped"] == 1  # type: ignore
     gone = step(names=[{"gif": str(folder / "missing.gif"), "video": str(video), "kind": OriginFinder.PLAIN}])

@@ -537,7 +537,7 @@ mediatools shrink ~/Pictures/collection --jobs 2              # two encodes at t
 mediatools shrink ~/Pictures --media gif                       # animated GIFs -> x.mp4 next to them (see gif)
 mediatools shrink ~/Pictures --media gif --accept              # after review: remove the converted GIFs
 mediatools shrink ~/Pictures/unit --media gif --accept         # only the GIFs of one folder tree
-mediatools shrink --media gif --reject ~/Pictures/unit/x.gif   # keep this GIF, delete its video
+mediatools shrink ~/Pictures --media gif --reject ~/Pictures/unit/x.gif   # keep this GIF, delete its video
 mediatools shrink                                             # terminal: choose an earlier job
 mediatools attach                                             # (alias: front) watch the background run
 mediatools stop                                               # finish the current file, then end
@@ -560,7 +560,7 @@ mediatools status                                             # running? release
 | `--ext LIST` | `mp4` | extensions to process |
 | `--media` | `video` | `video`: HEVC in place; `gif`: animated GIFs become `x.mp4` next to the GIF (see [gif](#gif)) |
 | `--accept` | off | with `--media gif`: remove the converted GIFs below the given folder (asks first unless `-y`) |
-| `--reject GIF` | none | with `--media gif`: keep this converted GIF and delete its video; repeatable; asks first unless `-y` (since 1.28.0) |
+| `--reject GIF` | none | with `--media gif`: keep this converted GIF and delete its video; every name of its data below PATH (give the job folder) is handled; repeatable; asks first unless `-y` (since 1.28.0; a GIF outside PATH stops it since 1.28.4) |
 | `-y` | off | no confirmation question |
 | `-v` | off | debug logging |
 
@@ -2017,11 +2017,21 @@ dragged to; a wide content scrolls sideways.
 
 The three commands run in the output pane of the window: they show their
 plan and ask before anything is deleted, refuse while a shrink job runs,
-and the jobs are read again afterwards. Not every image viewer plays
+and the jobs are read again afterwards. A GIF whose data has a further name
+(another extension, e.g. a hard link `x.webp`) whose `.mp4` name is
+already taken by another file is kept by accept, line `kept: ...` with
+its path, and counted as "kept" in the result line; rename or remove that
+file by hand, or reject the GIF. Not every image viewer plays
 animated GIFs; choose one that does.
 
 **Reject.** `--reject` keeps the GIF and deletes its video - for every name
-of the data (hard links in the whole collection). The rows become
+of the data (hard links) below the given folder; the review passes the job
+folder (since 1.28.4; before, it searched only below `[collection] root`,
+and names outside it stayed `converted`). A GIF outside the searched
+folder stops the command (exit code 2, nothing changed). If a name of the
+data is already `rejected` while another is still `converted`, the review
+lists it as "rejected - finish with Reject" without counting it, and a
+repeated reject finishes it. The rows become
 `rejected` with the reason `rejected in the review`; `--accept` leaves such
 a GIF alone, and a later `shrink --media gif` does not convert it again
 while it is unchanged (a GIF of another size is a new GIF). A `.mp4` that
@@ -2487,6 +2497,7 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
+| `test_release_1284.py` | review decides like accept (a rejected name of the same data), reject with the job folder finds names outside `[collection] root`, a partial reject finished, a GIF outside the tree refused, kept GIFs counted apart |
 | `test_release_1283.py` | progress line of the accept step (interval, figures, time left, GIF in work) and the heartbeat of the search for further names |
 | `test_release_1282.py` | read-only databases in folders with `%`, `#`, `?` in the path (rows read, downloader recognised, no file created at a cut-off path), an unreadable database reported, columns without stretch |
 | `test_release_1281.py` | review by job: every job listed, results of its own set (root, `--min-size`), video jobs and missing folders grey, choosing, sorting, the job folder by name, accept with the job's filter, the count of the button |

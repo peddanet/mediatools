@@ -590,7 +590,8 @@ class GifCommand:
                  len(steps), sum(s["size"] or 0 for s in steps) / 1e9, CommitProgress.INTERVAL)
         result = committer.apply(steps, GifRecords.sha256, record,
                                  CommitProgress(log, len(steps), sum(s["size"] or 0 for s in steps)))
-        log.info("done: %i name(s) deleted, %i replaced by a link, %i file(s) skipped (changed), %i error(s); "
-                 "%.1f GB freed",
-                 result["removed"], result["linked"], result["skipped"], result["error"], result["freed"] / 1e9)
+        log.info("done: %i name(s) deleted, %i replaced by a link, %i file(s) skipped (changed), "
+                 "%i kept (a further name cannot get its .mp4 name - see the lines 'kept:' above), "
+                 "%i error(s); %.1f GB freed", result["removed"], result["linked"], result["skipped"],
+                 result["kept"], result["error"], result["freed"] / 1e9)
         return 1 if result["error"] else 0

@@ -151,10 +151,11 @@ class GifCommitter:
             progress: Logs where the run stands (since 1.28.3), or None.
 
         Returns:
-            Counts ``removed``, ``linked``, ``skipped``, ``error`` and ``freed``
-            (bytes).
+            Counts ``removed``, ``linked``, ``skipped`` (changed or video
+            missing), ``kept`` (a further name cannot get its ``.mp4`` name,
+            since 1.28.4), ``error`` and ``freed`` (bytes).
         """
-        result = {"removed": 0, "linked": 0, "skipped": 0, "error": 0, "freed": 0}
+        result = {"removed": 0, "linked": 0, "skipped": 0, "kept": 0, "error": 0, "freed": 0}
         for step in steps:
             first = step["names"][0]["gif"]
             freed = result["freed"]
@@ -166,7 +167,7 @@ class GifCommitter:
                     self.log.warning("skipped (changed since conversion or video missing): %s", first)
                     continue
                 if not self._relink(step):
-                    result["skipped"] += 1
+                    result["kept"] += 1
                     continue
                 for name in step["names"]:
                     if name["kind"] == OriginFinder.CAMPAIGN:

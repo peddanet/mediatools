@@ -47,8 +47,10 @@ class GifRejecter:
             paths: GIF paths named by the user.
 
         Returns:
-            The items whose decided status is ``converted``, and the paths
-            that are not such a GIF.
+            The items to reject - decided ``converted``, or decided
+            ``rejected`` with a name still ``converted`` (a reject that
+            missed names outside its search tree, finished now; since
+            1.28.4) - and the paths that are not such a GIF.
         """
         wanted = {os.path.abspath(path) for path in paths}
         found: list[Item] = []
@@ -56,10 +58,27 @@ class GifRejecter:
         for item in self.command.scan(root, 0, self.log):
             names = {name["path"] for name in item["names"]}
             hits = names & wanted
-            if hits and item["row"] and item["row"]["status"] == "converted":
+            status = (item["row"] or {}).get("status")
+            unfinished = status == "rejected" and any((n["row"] or {}).get("status") == "converted"
+                                                      for n in item["names"])
+            if hits and (status == "converted" or unfinished):
                 found.append(item)
                 seen |= hits
         return found, sorted(wanted - seen)
+
+    @staticmethod
+    def outside(root: str, paths: list[str]) -> list[str]:
+        """Return the GIFs that lie outside the searched tree.
+
+        Args:
+            root: Searched tree.
+            paths: GIFs named by the user.
+
+        Returns:
+            Paths not below ``root``.
+        """
+        base = os.path.abspath(root)
+        return [path for path in paths if os.path.commonpath([base, os.path.abspath(path)]) != base]
 
     def video_ok(self, path: str, size: int | None) -> bool:
         """Tell whether a ``.mp4`` name may be deleted.
@@ -90,8 +109,14 @@ class GifRejecter:
 
         Returns:
             0 done or declined, 1 if a path was not a converted GIF or a
-            video could not be deleted.
+            video could not be deleted, 2 if a path lies outside ``root``
+            (nothing is changed then; since 1.28.4).
         """
+        stray = self.outside(root, paths)
+        if stray:
+            for path in stray:
+                self.log.error("outside the searched tree %s - give the job folder as PATH: %s", root, path)
+            return 2
         items, unknown = self.items(root, paths)
         for path in unknown:
             self.log.error("not a converted GIF waiting for --accept: %s", path)

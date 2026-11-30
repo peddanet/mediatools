@@ -22,12 +22,18 @@ class ReviewFile:
         video: Path of its video ``x.mp4``.
         size: GIF size in bytes.
         video_size: Video size in bytes.
+        key: Device and inode of the GIF's data.
+        rejected: True if another name of the same data is ``rejected``:
+            accept leaves it alone, and *Reject* finishes the reject of the
+            names still ``converted`` (since 1.28.4).
     """
 
     gif: str
     video: str
     size: int
     video_size: int
+    key: tuple[int, int] = (0, 0)
+    rejected: bool = False
 
 
 @dataclass
@@ -46,23 +52,31 @@ class ReviewFolder:
     files: list[ReviewFile] = field(default_factory=list)
 
     @property
+    def waiting(self) -> list[ReviewFile]:
+        """The GIFs that wait for accept (not those rejected in part)."""
+        return [item for item in self.files if not item.rejected]
+
+    @property
     def size(self) -> int:
-        """Sum of the GIF sizes in bytes."""
-        return sum(item.size for item in self.files)
+        """Sum of the sizes of the waiting GIFs in bytes."""
+        return sum(item.size for item in self.waiting)
 
     @property
     def video_size(self) -> int:
-        """Sum of the video sizes in bytes."""
-        return sum(item.video_size for item in self.files)
+        """Sum of the video sizes of the waiting GIFs in bytes."""
+        return sum(item.video_size for item in self.waiting)
 
 
 class ReviewList:
     """Collects the GIFs with status ``converted`` from the folder databases.
 
     Only the databases are read and the files looked at; nothing is
-    changed. A GIF counts once even with several names (hard links), like in
-    ``--accept``; a GIF whose file or video is gone is left out (``--accept``
-    would skip it as well). GIFs in folders of a downloader with a ``medias``
+    changed. A GIF counts as waiting only if accept would take it: if any
+    name of its data is ``rejected``, it is listed as rejected instead (the
+    same decision as :meth:`GifCommand.settle`, since 1.28.4). A GIF
+    counts once even with several names (hard links), like in
+    ``--accept``; a GIF whose file or video is gone is left out
+    (``--accept`` would skip it as well). GIFs in folders of a downloader with a ``medias``
     table are left alone by ``--accept`` and only counted
     (:attr:`left_alone`).
 
@@ -108,6 +122,7 @@ class ReviewList:
         """
         origins = OriginFinder(self.root)
         seen: set[tuple[int, int]] = set()
+        rejected: set[tuple[int, int]] = set()
         result: list[ReviewFolder] = []
         self.left_alone = 0
         self.unreadable = []
@@ -120,11 +135,12 @@ class ReviewList:
             if self.db_name not in names:
                 continue
             try:
-                rows = [row for row in GifRecords(folder, self.db_name).all().values()
-                        if row["status"] == "converted" and (row["size"] or 0) >= self.min_size]
+                every = list(GifRecords(folder, self.db_name).all().values())
             except sqlite3.Error:
                 self.unreadable.append(folder)
                 continue
+            rejected |= self.keys(folder, [row for row in every if row["status"] == "rejected"])
+            rows = [row for row in every if row["status"] == "converted" and (row["size"] or 0) >= self.min_size]
             if not rows:
                 continue
             kind = origins.kind(folder)
@@ -138,6 +154,29 @@ class ReviewList:
                     entry.files.append(found)
             if entry.files:
                 result.append(entry)
+        for entry in result:
+            for item in entry.files:
+                item.rejected = item.key in rejected
+        return result
+
+    @staticmethod
+    def keys(folder: str, rows: list[dict]) -> set[tuple[int, int]]:
+        """Return device and inode of the GIFs of some rows.
+
+        Args:
+            folder: Their folder.
+            rows: Rows.
+
+        Returns:
+            Keys of the GIFs that still exist.
+        """
+        result = set()
+        for row in rows:
+            try:
+                info = os.lstat(os.path.join(folder, row["name"]))
+            except OSError:
+                continue
+            result.add((info.st_dev, info.st_ino))
         return result
 
     @staticmethod
@@ -163,4 +202,4 @@ class ReviewList:
         if not stat.S_ISREG(info.st_mode) or key in seen:
             return None
         seen.add(key)
-        return ReviewFile(gif, video, info.st_size, video_info.st_size)
+        return ReviewFile(gif, video, info.st_size, video_info.st_size, key)

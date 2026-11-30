@@ -5,6 +5,21 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+- GUI review: *Reject* passes the job folder, so every name of the GIF's
+  data in the whole job is found. Before, the search ran below
+  `[collection] root` only: names outside it kept their `.mp4` name and
+  stayed `converted`. `shrink --media gif --reject` stops (exit code 2,
+  nothing changed) if a GIF lies outside the searched tree; a repeated
+  reject finishes such a partial reject.
+- GUI review: a GIF counts as waiting only if accept would take it - if
+  any name of its data is `rejected`, it is listed with "rejected - finish
+  with Reject" and not counted. Before, the review showed it while
+  accept left it alone.
+- Accept: a GIF that is kept because a further name of its data cannot
+  get its `.mp4` name is counted as "kept" in the result line, no longer
+  as "skipped (changed)".
+
 ## [1.28.3] - 2026-11-30
 
 ### Fixed
