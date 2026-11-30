@@ -373,7 +373,7 @@ def test_app_tabs_undo_about_and_close(root: tk.Tk, tmp_path: Path,
                         ask=lambda _t, _x: answers.pop(0), refresh_ms=0)
     assert sorted(app.windows) == sorted(["estimate", "update", "progress", "triage", "broken",
                                           "flatten", "sync", "rename-db", "db-check", "duplicates",
-                                          "gif", "where", "snapshot", "savings", "config", "files"])
+                                          "gif", "snapshot", "savings", "config", "files", "settings"])
     assert not any(window.shown() for window in app.windows.values())
     assert {name: app.windows.menu_of(name) for name in ("broken", "savings", "rename-db", "new")} == \
         {"broken": "Jobs", "savings": "Reports", "rename-db": "Maintenance", "new": "Jobs"}

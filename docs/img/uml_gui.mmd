@@ -21,6 +21,8 @@ classDiagram
     +parse_shrink(args)
     +open_job_dialog(position, args)
     -_menu()
+    -_maintenance(menu)
+    +settings_saved(changed, values)
     +program_path()
     +about_text()
     +about()
@@ -336,6 +338,85 @@ classDiagram
     +init(master, logs)
     +refresh()
   }
+  class SettingField {
+    +section
+    +key
+    +label
+    +kind
+    +hint
+    +choices
+    +minimum
+    +maximum
+    +empty
+    +off
+    +name()
+    +check(value)
+    -_check_number(value)
+    +warning(value)
+    +init(section, key, label, kind, hint, choices, minimum, maximum, empty, off)
+  }
+  class SettingsCatalog {
+    +SECTIONS
+    +INFO_SECTIONS
+    +titles()
+    +fields()
+  }
+  class SettingsDialog {
+    +frame
+    +model
+    +hooks
+    +opener
+    +variables
+    +notes
+    +pages
+    +sections
+    +message
+    +privacy
+    +places
+    +init(master, model, hooks, opener)
+    -_field_page(body, fields)
+    -_input(page, field)
+    -_privacy_page(body)
+    -_folders_page(body)
+    +select(index)
+    +load()
+    +values()
+    +check(name)
+    +save()
+    +cancel()
+    +browse(name)
+    +edit_list(kind)
+    +refresh_info()
+    +open_folder(path)
+    +migrate()
+  }
+  class SettingsHooks {
+    +close
+    +edit_file
+    +rename_db
+    +saved
+    +ask
+    +choose_folder
+    +close(_args)
+    +edit_file(_args)
+    +rename_db(_args)
+    +saved(_args)
+    +ask(_title, _text)
+    +choose_folder(start)
+    +init(close, edit_file, rename_db, saved, ask, choose_folder)
+  }
+  class SettingsModel {
+    +config_factory
+    +loaded
+    +error
+    +init(config_factory)
+    +load()
+    +path()
+    +problems(values)
+    +changes(values)
+    +flag_text(field, ticked, loaded)
+    +save(values)
+  }
   class ShrinkMonitor {
     +control
     +logs
@@ -396,13 +477,15 @@ classDiagram
     +name
     +window
     +body
-    +init(master, name, size)
+    +on_show
+    +init(master, name, size, on_show)
     +show()
     +hide()
     +shown()
   }
   class ToolWindows {
     +MENUS
+    +MAINTENANCE
     +menu_of(name)
     +show(name)
   }
@@ -429,6 +512,8 @@ classDiagram
   MediaToolsApp ..> JobDialog
   MediaToolsApp ..> JobList
   MediaToolsApp ..> SavingsPanel
+  MediaToolsApp ..> SettingsDialog
+  MediaToolsApp ..> SettingsHooks
   MediaToolsApp ..> ShrinkPanel
   MediaToolsApp ..> ToolWindow
   MediaToolsApp --> ToolWindows
@@ -458,6 +543,15 @@ classDiagram
   OptionSpec ..> CommandCatalog
   QueueList ..> JobList
   QueueList --> ShrinkMonitor
+  SettingsCatalog ..> Appearance
+  SettingsCatalog ..> SettingField
+  SettingsDialog --> Opener
+  SettingsDialog ..> SettingField
+  SettingsDialog --> SettingsCatalog
+  SettingsDialog --> SettingsHooks
+  SettingsDialog --> SettingsModel
+  SettingsModel ..> SettingField
+  SettingsModel ..> SettingsCatalog
   ShrinkMonitor ..> ShrinkReading
   ShrinkPanel --> LogArea
   ShrinkPanel --> Opener

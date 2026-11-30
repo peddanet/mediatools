@@ -827,6 +827,23 @@ Raises:
     SystemExit: If an entry is not of the form ``Name=Abbreviation``.
 ~~~
 
+**`parse_abbreviations`**
+
+~~~text
+parse_abbreviations(text: str) -> dict[str, str]
+
+Parse the value of ``[flatten] abbreviations``.
+
+Args:
+    text: Comma-separated entries ``Name=Abbreviation``.
+
+Returns:
+    Mapping folder name to abbreviation.
+
+Raises:
+    SystemExit: If an entry is not of the form ``Name=Abbreviation``.
+~~~
+
 **`require_path`**
 
 ~~~text
@@ -14493,7 +14510,7 @@ of processing, log; :class:`ShrinkPanel`). *New job...* and the menu
 *Jobs* open the job dialog for a new shrink job of videos or GIFs
 (:class:`JobDialog`); every further command has a form in a window of
 its own (:class:`ToolWindow`), opened from the menus *Jobs*, *Reports*
-and *Maintenance* (:attr:`ToolWindows.MENUS`); *savings*, *config* and *files* are
+and *Maintenance* (:attr:`ToolWindows.MENUS`); *savings* and *files* are
 panels in such windows. Closing such a window only hides it: a command
 running in it goes on. ``status``, ``stop`` and ``reload`` are buttons
 of the monitor; ``attach`` is replaced by it. Every command runs as a
@@ -14506,6 +14523,12 @@ size (Ctrl++ / Ctrl+- / Ctrl+0) and the colour scheme - the desktop's
 (default, followed live), light or dark (:class:`Appearance`); a newly
 installed release is noticed (checked every :attr:`UPDATE_SECONDS`) and
 a restart offered in a bar above the tabs.
+
+Since 1.27.0: *Maintenance > Settings...* (Ctrl+,) edits the
+configuration in sections (:class:`SettingsDialog`) and holds the
+privacy lists and the folders of ``where``; the INI text editor
+(:class:`ConfigPanel`) opens from its *Edit file...*. The entries of the
+application menu moved from the menu *mediatools* to *Maintenance*.
 
 Since 1.13.1: the queue replaces the list of earlier jobs in the shrink
 tab; earlier jobs, the form and the queue editing are in the job
@@ -14656,6 +14679,32 @@ Args:
 _menu(self) -> None
 
 Build the menu bar.
+~~~
+
+**`_maintenance`**
+
+~~~text
+_maintenance(self, menu: tk.Menu) -> None
+
+Fill the menu *Maintenance* in the order of :attr:`ToolWindows.MAINTENANCE`.
+
+Args:
+    menu: The empty menu.
+~~~
+
+**`settings_saved`**
+
+~~~text
+settings_saved(self, changed: list[str], values: dict[str, str]) -> None
+
+Apply saved appearance settings at once.
+
+Text size and colour scheme take effect in the open window; every
+other setting is read by the commands when they start.
+
+Args:
+    changed: Names of the written keys (``section.key``).
+    values: All values as they are in the file now.
 ~~~
 
 **`program_path`**
@@ -17148,6 +17197,639 @@ refresh(self) -> None
 Read the logs again and fill the table, newest first.
 ~~~
 
+### `SettingField` (`mediatools.gui.settingfield`) {.unnumbered}
+
+~~~text
+Describes one INI key: label, kind of input and the allowed values.
+
+The checks are the same the commands apply when they read the value
+(:meth:`Config.integer`, :meth:`Config.parse_abbreviations`, the preset
+list of the encoder ...), so the dialog refuses exactly what a command
+would refuse later.
+
+Attributes:
+    section: INI section.
+    key: Key inside the section.
+    label: Text in front of the input.
+    kind: ``text``, ``path``, ``integer``, ``number``, ``choice``,
+        ``flag``, ``abbreviations``, ``relative`` or ``fixed`` (shown
+        but not changed here).
+    hint: Short explanation below the input.
+    choices: Allowed values of a ``choice``.
+    minimum: Smallest allowed number, or None.
+    maximum: Largest allowed number, or None.
+    empty: True if the value may be empty (the command then uses its default).
+    off: Value written when a ``flag`` is cleared (``""`` or ``no``).
+~~~
+
+**`name`**
+
+~~~text
+name(self) -> str
+
+Return ``section.key`` (the form of ``mediatools config --set``).
+
+Returns:
+    Dotted name.
+~~~
+
+**`check`**
+
+~~~text
+check(self, value: str) -> str | None
+
+Check a value the user entered.
+
+Args:
+    value: Entered text (stripped by the caller).
+
+Returns:
+    An explanation if the value is not allowed, else None.
+~~~
+
+**`_check_number`**
+
+~~~text
+_check_number(self, value: str) -> str | None
+
+Check an ``integer`` or ``number`` value and its range.
+
+Args:
+    value: Entered text, not empty.
+
+Returns:
+    An explanation if the value is not allowed, else None.
+~~~
+
+**`warning`**
+
+~~~text
+warning(self, value: str) -> str | None
+
+Return a note that does not stop saving (a missing folder).
+
+Args:
+    value: Entered text.
+
+Returns:
+    The note, or None.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    section: str,
+    key: str,
+    label: str,
+    kind: str = 'text',
+    hint: str = '',
+    choices: tuple[str, ...] = (),
+    minimum: float | None = None,
+    maximum: float | None = None,
+    empty: bool = True,
+    off: str = '',
+) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+**`__setattr__`**
+
+~~~text
+__setattr__(self, name, value)
+
+Implement setattr(self, name, value).
+~~~
+
+**`__delattr__`**
+
+~~~text
+__delattr__(self, name)
+
+Implement delattr(self, name).
+~~~
+
+**`__hash__`**
+
+~~~text
+__hash__(self)
+
+Return hash(self).
+~~~
+
+### `SettingsCatalog` (`mediatools.gui.settingscatalog`) {.unnumbered}
+
+~~~text
+Sorts every key of ``mediatools.ini`` into a section of the dialog.
+
+Every key of :attr:`Config.TEMPLATE` has exactly one field here; a test
+compares both, so a key added to the template without a field is
+noticed. Two further sections have no keys: *Privacy* (the deny and
+allow list of the privacy scan) and *Folders* (``mediatools where``).
+
+Attributes:
+    SECTIONS: Section title and its fields, in the order of the list.
+    INFO_SECTIONS: Sections without INI keys, shown after the others.
+~~~
+
+**`titles`**
+
+~~~text
+titles(cls) -> list[str]
+
+Return all section titles in the order of the list.
+
+Returns:
+    Titles of the key sections, then of the info sections.
+~~~
+
+**`fields`**
+
+~~~text
+fields(cls) -> list[SettingField]
+
+Return every field of every section.
+
+Returns:
+    Fields in the order of the list.
+~~~
+
+### `SettingsDialog` (`mediatools.gui.settingsdialog`) {.unnumbered}
+
+~~~text
+Edits ``mediatools.ini`` field by field, sorted into sections.
+
+The list on the left names the sections (:class:`SettingsCatalog`);
+the right side shows the fields of the selected one. *Save* checks
+every value like the commands do and writes only the changed keys, the
+comments of the file stay; *Cancel* drops the entries; *Edit file...*
+opens the INI text (comments, keys added later). *Privacy* opens the
+deny and allow list with the desktop's text editor (``xdg-open``),
+*Folders* shows ``mediatools where``.
+
+Attributes:
+    frame: Container of the widgets (place it in the parent).
+    model: Loaded values, checks and saving.
+    hooks: Callbacks into the main window.
+    opener: Opens files and folders.
+    variables: Input of each field by ``section.key``.
+    notes: Problem or warning of each field by ``section.key``.
+    pages: Frame of each section by title.
+    sections: List of the section titles.
+    message: Result of the last button.
+    privacy: Text of the privacy section (paths and counts).
+    places: Text of the folders section.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    master: tk.Misc,
+    model: SettingsModel | None = None,
+    hooks: SettingsHooks | None = None,
+    opener: Opener | None = None,
+)
+
+Build the dialog and load the values.
+
+Args:
+    master: Parent widget.
+    model: Values of the configuration file; the default file if None.
+    hooks: Callbacks into the main window; none if None.
+    opener: Opener for files and folders; ``xdg-open`` if None.
+~~~
+
+**`_field_page`**
+
+~~~text
+_field_page(self, body: ttk.Frame, fields: tuple[SettingField, ...]) -> ttk.Frame
+
+Build the page of one key section.
+
+Args:
+    body: Parent of the pages.
+    fields: Fields of the section.
+
+Returns:
+    The page (not yet shown).
+~~~
+
+**`_input`**
+
+~~~text
+_input(self, page: ttk.Frame, field: SettingField) -> tk.Widget
+
+Build the input of one field.
+
+Args:
+    page: Page of the section.
+    field: The field.
+
+Returns:
+    The widget (a frame for paths and fixed values).
+~~~
+
+**`_privacy_page`**
+
+~~~text
+_privacy_page(self, body: ttk.Frame) -> ttk.Frame
+
+Build the page of the deny and allow list.
+
+Args:
+    body: Parent of the pages.
+
+Returns:
+    The page.
+~~~
+
+**`_folders_page`**
+
+~~~text
+_folders_page(self, body: ttk.Frame) -> ttk.Frame
+
+Build the page of ``mediatools where``.
+
+Args:
+    body: Parent of the pages.
+
+Returns:
+    The page.
+~~~
+
+**`select`**
+
+~~~text
+select(self, index: int | None = None) -> str
+
+Show the page of one section.
+
+Args:
+    index: Position in the list; the selected one if None.
+
+Returns:
+    Title of the shown section.
+~~~
+
+**`load`**
+
+~~~text
+load(self) -> None
+
+Put the values of the file into the inputs; refresh Privacy and Folders.
+~~~
+
+**`values`**
+
+~~~text
+values(self) -> dict[str, str]
+
+Return the entered values as INI text.
+
+Returns:
+    Values by ``section.key``.
+~~~
+
+**`check`**
+
+~~~text
+check(self, name: str) -> str
+
+Show the problem or warning of one field.
+
+Args:
+    name: ``section.key``.
+
+Returns:
+    The shown note (empty if the value is fine).
+~~~
+
+**`save`**
+
+~~~text
+save(self) -> list[str]
+
+Check all values and write the changed ones.
+
+Returns:
+    Names of the written keys (empty if nothing was written).
+~~~
+
+**`cancel`**
+
+~~~text
+cancel(self) -> None
+
+Drop the entries and hide the window.
+~~~
+
+**`browse`**
+
+~~~text
+browse(self, name: str) -> str
+
+Choose a folder for a path field.
+
+Args:
+    name: ``section.key`` of the field.
+
+Returns:
+    The chosen folder, or an empty text if none was chosen.
+~~~
+
+**`edit_list`**
+
+~~~text
+edit_list(self, kind: str) -> str
+
+Open the deny or allow list with the desktop's text editor.
+
+Args:
+    kind: ``deny`` or ``allow``.
+
+Returns:
+    Message of the opener.
+~~~
+
+**`refresh_info`**
+
+~~~text
+refresh_info(self) -> None
+
+Read the privacy lists and the folders again.
+~~~
+
+**`open_folder`**
+
+~~~text
+open_folder(self, path: str) -> str
+
+Open a folder in the file manager.
+
+Args:
+    path: The folder.
+
+Returns:
+    Message of the opener.
+~~~
+
+**`migrate`**
+
+~~~text
+migrate(self) -> list[str]
+
+Move the data of releases before 1.5.0 into the XDG folders (``where --migrate``).
+
+Returns:
+    One line per moved folder (empty if nothing was moved).
+~~~
+
+### `SettingsHooks` (`mediatools.gui.settingsdialog`) {.unnumbered}
+
+~~~text
+What the dialog asks the main window to do.
+
+Attributes:
+    close: Hide the dialog's window.
+    edit_file: Show the INI text editor (*Edit file...*).
+    rename_db: Show the window of ``rename-db``.
+    saved: Called after *Save* with the names of the written keys and
+        all values as they are in the file now.
+    ask: Yes/no question (title, text) -> yes.
+    choose_folder: Folder chooser (start folder) -> folder or empty.
+~~~
+
+**`close`**
+
+~~~text
+close(*_args: object) -> None
+
+Default callback: do nothing.
+
+Args:
+    *_args: Ignored.
+~~~
+
+**`edit_file`**
+
+~~~text
+edit_file(*_args: object) -> None
+
+Default callback: do nothing.
+
+Args:
+    *_args: Ignored.
+~~~
+
+**`rename_db`**
+
+~~~text
+rename_db(*_args: object) -> None
+
+Default callback: do nothing.
+
+Args:
+    *_args: Ignored.
+~~~
+
+**`saved`**
+
+~~~text
+saved(*_args: object) -> None
+
+Default callback: do nothing.
+
+Args:
+    *_args: Ignored.
+~~~
+
+**`ask`**
+
+~~~text
+ask(_title, _text)
+
+
+~~~
+
+**`choose_folder`**
+
+~~~text
+choose_folder(start)
+
+
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    close: Callable[[], object] = _nothing,
+    edit_file: Callable[[], object] = _nothing,
+    rename_db: Callable[[], object] = _nothing,
+    saved: Callable[[list[str], dict[str, str]], object] = _nothing,
+    ask: Callable[[str, str], bool] = SettingsHooks.<lambda>,
+    choose_folder: Callable[[str], str] = SettingsHooks.<lambda>,
+) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+### `SettingsModel` (`mediatools.gui.settingsmodel`) {.unnumbered}
+
+~~~text
+Loads the values of all fields and writes only the changed ones.
+
+Saving checks every value first and writes nothing if one is not
+allowed. Each changed key is written with :meth:`Config.set_value`, so
+the comments and the layout of the file stay as they are.
+
+Attributes:
+    config_factory: Creates a :class:`Config` (replaceable in tests).
+    loaded: Values by ``section.key`` as read by :meth:`load`.
+    error: Why the file could not be read, or an empty text.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, config_factory: Callable[[], Config] = Config)
+
+Bind to the configuration file and read it.
+
+Args:
+    config_factory: Callable without arguments that returns a :class:`Config`.
+~~~
+
+**`load`**
+
+~~~text
+load(self) -> dict[str, str]
+
+Read the current values (file plus defaults).
+
+A file that the INI parser cannot read leaves :attr:`loaded` empty
+and explains the problem in :attr:`error`: the dialog then offers
+only *Edit file...*.
+
+Returns:
+    Values by ``section.key``.
+~~~
+
+**`path`**
+
+~~~text
+path(self) -> str
+
+Return the location of the configuration file.
+
+Returns:
+    Absolute path.
+~~~
+
+**`problems`**
+
+~~~text
+problems(values: dict[str, str]) -> dict[str, str]
+
+Check entered values.
+
+Args:
+    values: Entered values by ``section.key``.
+
+Returns:
+    Explanation by ``section.key`` for every value that is not allowed.
+~~~
+
+**`changes`**
+
+~~~text
+changes(self, values: dict[str, str]) -> dict[str, str]
+
+Return the values that differ from the loaded ones.
+
+``fixed`` fields never count as changed.
+
+Args:
+    values: Entered values by ``section.key``.
+
+Returns:
+    Changed values by ``section.key`` (stripped).
+~~~
+
+**`flag_text`**
+
+~~~text
+flag_text(field: SettingField, ticked: bool, loaded: str) -> str
+
+Return the INI value of a ``flag`` field.
+
+A cleared flag keeps a loaded value other than ``yes`` (so an
+unchanged flag is no change).
+
+Args:
+    field: The flag.
+    ticked: State of the check box.
+    loaded: Value read from the file.
+
+Returns:
+    ``yes``, the loaded value or :attr:`SettingField.off`.
+~~~
+
+**`save`**
+
+~~~text
+save(self, values: dict[str, str]) -> list[str]
+
+Check all values and write the changed ones.
+
+Args:
+    values: Entered values by ``section.key``.
+
+Returns:
+    Names of the written keys (empty if nothing changed).
+
+Raises:
+    ValueError: If a value is not allowed or the file cannot be
+        read; nothing is written then.
+~~~
+
 ### `ShrinkMonitor` (`mediatools.gui.shrinkmonitor`) {.unnumbered}
 
 ~~~text
@@ -17563,12 +18245,19 @@ Attributes:
     name: Command or panel name, shown in the title.
     window: The window (a Tk Toplevel).
     body: Frame that holds the form or panel.
+    on_show: Called before the window is shown, or None.
 ~~~
 
 **`__init__`**
 
 ~~~text
-__init__(self, master: tk.Misc, name: str, size: str = '1100x760') -> None
+__init__(
+    self,
+    master: tk.Misc,
+    name: str,
+    size: str = '1100x760',
+    on_show: Callable[[], object] | None = None,
+) -> None
 
 Build the window hidden.
 
@@ -17576,6 +18265,8 @@ Args:
     master: Main window.
     name: Command or panel name.
     size: Start size ``WxH``.
+    on_show: Called each time before the window is shown (e.g. to
+        read a file again), or None.
 ~~~
 
 **`show`**
@@ -17612,6 +18303,7 @@ The windows of the commands and panels by name, sorted into menus.
 
 Attributes:
     MENUS: Commands and panels by menu; every other command is in *Jobs*.
+    MAINTENANCE: Entries of the menu *Maintenance* (see below).
 ~~~
 
 **`menu_of`**

@@ -293,15 +293,21 @@ command line can do, the window can do as well:
   closed.
 * **Menu Jobs**: triage, broken, flatten, sync, duplicates, gif, snapshot;
   **menu Reports**: progress, estimate, savings; **menu Maintenance**:
-  config, files, where, db-check, rename-db, update. Each opens a window of
-  its own: a form with a field per option, the command line that will run
-  (*Copy command* puts it on the clipboard), *Run*, and *Preview* for
-  commands with `--dry-run`, `--list` or `--report-only`; *savings* shows
-  the freed space per session or per day, *config* is an editor of
-  `mediatools.ini` that checks the file before saving, *files* lists logs,
-  reports, flatten plans and state files (*Use as flatten undo plan* puts a
-  plan into the flatten form). *Close* only hides such a window; a command
-  running in it goes on.
+  *Settings...*, *Check databases...* (db-check), *Rename databases...*
+  (rename-db), *Log and report files...*, *Update...* and the application
+  menu entry. Each opens a window of its own: a form with a field per
+  option, the command line that will run (*Copy command* puts it on the
+  clipboard), *Run*, and *Preview* for commands with `--dry-run`, `--list`
+  or `--report-only`; *savings* shows the freed space per session or per
+  day, *files* lists logs, reports, flatten plans and state files (*Use as
+  flatten undo plan* puts a plan into the flatten form). *Close* only hides
+  such a window; a command running in it goes on.
+* **Settings** (since 1.27.0, Ctrl+,): `mediatools.ini` in sections with a
+  field per key, checked like the commands check it; *Save* writes only the
+  changed keys and keeps the comments of the file; *Edit file...* opens the
+  file as text. The sections *Privacy* (deny and allow list, opened with the
+  desktop's text editor) and *Folders* (what `mediatools where` prints)
+  belong to it as well.
 
 The forms are read from the command line itself, so they always have the
 same options. Every command runs as `python -m mediatools ...` with the
