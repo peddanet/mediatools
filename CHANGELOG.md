@@ -5,6 +5,19 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-11-30
+
+### Fixed
+- `mediatools gif` counted, encoded and removed every name of a
+  hard-linked GIF separately: the report showed such files several times
+  (574 GB instead of about 260 GB), `--convert` would have written one
+  video per name, and `--commit` would have kept the GIF because the other
+  names' `.mp4` names were taken. Now all names of one file form one entry:
+  it is counted and encoded once, every name gets its `.mp4` name as a hard
+  link of the one video, and `--commit` removes all names together (each by
+  the rule of its folder). A file with a name in a folder of the downloader
+  with a `medias` table is left alone as a whole.
+
 ## [1.20.0] - 2026-11-30
 
 ### Added
