@@ -4096,7 +4096,8 @@ A remembered job.
 Attributes:
     spec: Root and filters.
     settings: Settings of the last run: ``crf``, ``preset``, ``order``,
-        ``jobs``, ``threads``, ``retry_failed``, ``keep_copies``.
+        ``jobs``, ``threads``, ``retry_failed``, ``keep_copies``; a GIF run
+        also ``media`` (``gif``) and ``codec``.
     last: Time of the last activity, ``YYYY-MM-DD HH:MM``.
     todo_bytes: Source bytes still to encode (as of the last plan, minus
         the files finished since); -1 if not planned since 1.6.0 (job
@@ -4130,7 +4131,9 @@ argv(self) -> list[str]
 Return the arguments of ``mediatools`` that continue this job.
 
 Returns:
-    ``["shrink", root, --crf ..., filters ...]``.
+    ``["shrink", root, --crf ..., filters ...]``; a GIF run
+    (setting ``media`` = ``gif``) gets ``--media gif`` instead of
+    ``--crf``/``--preset``.
 ~~~
 
 **`gauge`**
@@ -4355,6 +4358,20 @@ Args:
 Returns:
     Text such as
     ``2026-11-13 21:40  ████░░░░  37.2 %  412 GiB done, 695 GiB to go  crf 28  /m/c``.
+~~~
+
+**`encoding`**
+
+~~~text
+encoding(settings: dict[str, object]) -> str
+
+Name the encoding of a job briefly.
+
+Args:
+    settings: Settings of the job.
+
+Returns:
+    ``crf 28 medium`` for videos, the codec label (``AV1 4:2:0 CRF 30``) for GIFs.
 ~~~
 
 ### `JobSpec` (`mediatools.shrink.jobspec`) {.unnumbered}
@@ -16321,7 +16338,8 @@ Args:
     settings: ``crf``, ``preset``, ``jobs``, ``threads``.
 
 Returns:
-    E.g. ``crf 28, faster, 2 jobs x 11 threads``.
+    E.g. ``crf 28, faster, 2 jobs x 11 threads``; for a GIF run the
+    codec label, e.g. ``AV1 4:2:0 CRF 30, 6 jobs``.
 ~~~
 
 **`stamp`**

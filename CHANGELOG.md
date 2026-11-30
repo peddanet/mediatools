@@ -5,6 +5,13 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+- A remembered GIF job (`shrink --media gif`) is continued as a GIF run: the
+  job chooser of `mediatools shrink`, the job list and *Change* of the GUI
+  passed `--ext gif` without `--media gif` and would have started a video
+  shrink on the GIFs. Job chooser, job list, queue and the `job:` line of the
+  monitor name the GIF codec instead of `crf 28`.
+
 ## [1.23.0] - 2026-11-30
 
 ### Added
