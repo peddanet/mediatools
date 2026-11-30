@@ -8,15 +8,18 @@
 #   with pip into the venv of the running program - and ask a running shrink
 #   to switch to it after its current file (mediatools reload).
 # Step 2 (developer, needs the clone): patch archives in the download folder,
-#   "mediatools-feature-<name>.tar.gz" or "mediatools-hotfix-<name>.tar.gz"
+#   "mediatools-feature-<name>.tar.gz" or "mediatools-hotfix-<name>.tar.gz",
+#   since 1.26.0 usually with the release it is built for at the end of
+#   <name> ("mediatools-feature-<name>-1.26.0.tar.gz", rebuilt "-1.26.0-r2")
 #   (browser copies "... (1).tar.gz" or "...1.tar.gz" are recognised by the
 #   branch in their patch.info: the newest copy is used; a file with
 #   the same content as a newer one or as an archive already applied is
 #   never offered, whatever its name). Each holds
 #   the patches and patch.info (branch, base, base_tree or blob lines, tree,
-#   release = patch|minor|major|none, message). Per archive one question;
+#   release = patch|minor|major|none, message, optional version = the
+#   release it is built for). Per archive one question;
 #   then: guard (base branch equals origin and has the expected tree or
-#   blobs) -> git switch -c <branch> <base> -> git am -> guard (result tree
+#   blobs; version= equals newest tag on origin/main + part) -> git switch -c <branch> <base> -> git am -> guard (result tree
 #   or blobs) -> tools/release.sh <part> -m <message> --yes (release=none:
 #   --merge-only --yes), which pushes, opens the pull requests, waits for
 #   the checks, merges, tags, merges back, installs and reloads. Archives
@@ -117,6 +120,17 @@ step() { STEP="$1"; title "$STEP"; }
 version_lt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
 # value of key $2 in the patch.info file $1
 patch_info() { sed -n "s/^$2=//p" "$1" | head -n 1; }
+
+# version that tools/release.sh makes from the newest tag X.Y.Z ($1) and the part ($2)
+next_version() {
+  local major minor patch
+  IFS=. read -r major minor patch <<<"$1"
+  case "$2" in
+    patch) echo "$major.$minor.$((patch + 1))" ;;
+    minor) echo "$major.$((minor + 1)).0" ;;
+    major) echo "$((major + 1)).0.0" ;;
+  esac
+}
 
 # the installed release: the link of install.sh, the old link, else the caller
 installed_version() {
@@ -294,6 +308,16 @@ for line in "${FOUND[@]}"; do
     [ "$(git rev-parse "$base:$bpath")" = "$before" ] \
       || stop "$bpath on $base differs from the base of the patch"
   done < <(sed -n 's/^blob=//p' "$infofile")
+  # version= names the release the archive was built for (its file name
+  # carries it as well): a different result stops before anything changes
+  want="$(patch_info "$infofile" version)"
+  if [ -n "$want" ] && [ "$release" != none ]; then
+    last="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' origin/main 2>/dev/null || true)"
+    next="$(next_version "${last#v}" "$release")"
+    [ "$next" = "${want#v}" ] \
+      || stop "patch.info expects release ${want#v}, but ${last:-no tag} + $release gives ${next:-nothing} - nothing changed"
+    pass "release ${want#v} as named in patch.info" "guard"
+  fi
   if git rev-parse --quiet --verify "refs/heads/$branch" >/dev/null; then
     # left over by an earlier run of this archive whose release failed
     # (e.g. a check on GitHub): based on $base and holding exactly the result

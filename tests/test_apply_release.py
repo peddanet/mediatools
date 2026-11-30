@@ -130,7 +130,7 @@ def run(setup: dict[str, Path], *args: str, stdin: str = "",
 # pylint: disable-next=too-many-arguments,too-many-locals
 def archive(setup: dict[str, Path], name: str, release: str, *, start: str = "develop",
             files: tuple[str, ...] = ("new.txt",), guard: str = "tree",
-            age: int = 0) -> Path:
+            age: int = 0, version: str = "") -> Path:
     """Build a patch archive like Claude delivers it.
 
     Args:
@@ -143,6 +143,7 @@ def archive(setup: dict[str, Path], name: str, release: str, *, start: str = "de
         guard: ``tree`` (base_tree and tree), ``blob`` (blob lines for
             CHANGELOG.md) or ``none``.
         age: Age of the archive file in seconds (order of application).
+        version: Value of ``version`` in patch.info; empty: no such line.
 
     Returns:
         Path of the archive in the download folder.
@@ -170,6 +171,8 @@ def archive(setup: dict[str, Path], name: str, release: str, *, start: str = "de
         before = git("rev-parse", f"{base}:CHANGELOG.md", cwd=scratch)
         after = git("rev-parse", "HEAD:CHANGELOG.md", cwd=scratch)
         lines.append(f"blob=CHANGELOG.md {before} {after}")
+    if version:
+        lines.append(f"version={version}")
     (folder / "patch.info").write_text("\n".join(lines) + "\n")
     target = setup["downloads"] / f"mediatools-feature-{name}.tar.gz"
     with tarfile.open(target, "w:gz") as tar:
@@ -527,3 +530,20 @@ def test_update_yes_from_the_configuration(monkeypatch: pytest.MonkeyPatch) -> N
     Cli().main(["update"])
     Cli().main(["update", "--list"])
     assert seen == [[], ["-y"], ["--list", "-y"]]
+
+
+def test_version_in_patch_info_is_checked(setup: dict[str, Path]) -> None:
+    """version= must be newest tag + part; a mismatch stops before any change (1.26.0).
+
+    Args:
+        setup: Paths from the fixture.
+    """
+    path = archive(setup, "x", "minor", version="1.2.6")
+    result = run(setup, "-y", check=False)
+    assert result.returncode != 0
+    assert "✘ STOP  patch.info expects release 1.2.6, but v1.2.5 + minor gives 1.3.0" in result.stdout
+    assert path.exists() and "feature/x" not in git("branch", "--list", "feature/*", cwd=setup["repo"])
+    path.unlink()
+    archive(setup, "y", "minor", version="1.3.0")
+    out = run(setup, "-y").stdout
+    assert "release 1.3.0 as named in patch.info" in out and "refs/tags/v1.3.0" in remote_tags(setup)
