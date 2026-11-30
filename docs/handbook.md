@@ -262,6 +262,7 @@ into the cache folder (one message), and never overwrites an existing one.
 
 `mediatools where` prints every place with its full path, the layout in
 use and the size of the privacy lists, so no folder has to be remembered.
+In the GUI the same is in *Maintenance > Settings... > Folders*.
 
 **Moving the data of older releases.** Releases before 1.5.0 kept
 everything in `~/scripts/mediatools.d`. While data is there, mediatools
@@ -2215,13 +2216,44 @@ the same.
 | *New job...*, menu *Jobs* > *Shrink videos...* (Ctrl+N), *Shrink GIFs...* | the job dialog: all jobs so far and the shrink form, `--media` set to videos or GIFs; *Add*/*Change* of the queue open it as well |
 | menu *Jobs* | triage, broken, flatten, sync, duplicates, gif, snapshot - each a form in a window of its own |
 | menu *Reports* | progress, estimate (forms), savings (freed space per session or per day, newest first, and the total) |
-| menu *Maintenance* | config (editor of `mediatools.ini`, checked before saving, and the effective values), files (`logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten), where, db-check, rename-db, update |
+| menu *Maintenance* | *Settings...* (Ctrl+,; see below), *Check databases...* (db-check), *Rename databases...* (rename-db), *Log and report files...* (`logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten), *Update...*, *Add to application menu*, *Remove from application menu* (both in the menu *mediatools* before 1.27.0) |
 
 A form window has every option, the command line, *Run*, *Preview* and an
 output pane. *Close* (or the close button of the window) only hides it: a
 command running in it goes on, and the window shows its output again when
 it is opened from the menu once more. A command added to the command line
 later appears in *Jobs* without a change of the GUI.
+
+**Settings** (since 1.27.0; before: the windows config, where and an
+editor started from the terminal for the privacy lists). The list on the
+left names the sections, the right side shows a field per key of
+`mediatools.ini`:
+
+| Section | Keys |
+|---|---|
+| Collection | `[collection] root`, `[sync] source` |
+| Shrink: videos | `[shrink] jobs`, `preset`; `db_name` is only shown: *Rename databases...* changes it together with the existing databases |
+| Shrink: GIFs | `[shrink] gif_jobs` |
+| Broken and backup | `[broken] backup`, `backup_of`, `downloader_db`, `volume` |
+| Flatten | `[flatten] abbreviations` |
+| Snapshot | `[snapshot] source`, `disk`, `root`, `retain_alpha` ... `retain_delta`, `exclude`, `max_deletions` |
+| Appearance | `[gui] scale`, `theme`, `desktop_entry` |
+| Update | `[update] yes` |
+| Privacy | paths and number of entries of the deny and allow list; *Edit deny list*, *Edit allow list* open them with the desktop's text editor (`xdg-open`; a missing list is created with mode 600) |
+| Folders | what `mediatools where` prints; *Open configuration folder*, *Open logs folder*, *Move old data* (= `where --migrate`, after a question) |
+
+Every value is checked the way the command that reads it checks it (a
+whole number of at least 1, one of the presets, `Name=Abbreviation` ...);
+a value that is not allowed is marked next to its field and *Save* writes
+nothing. A folder that does not exist is only noted. *Save* writes only
+the changed keys, line by line, so the comments of the file stay; text
+size and colour scheme take effect at once, every other value when a
+command starts (a running shrink at its next start or reload). *Cancel*
+drops the entries; *Edit file...* opens the file as text (comments, keys
+added later). If the file cannot be read, the dialog says so and only
+*Edit file...* helps. The dialog reads the file again each time it opens.
+
+![The Settings dialog, section Shrink: videos: a refused value is marked next to its field; the database name is changed only through Rename databases...](img/gui_settings.png){width=100%}
 
 ![The job dialog (Add, Change): every shrink job so far above, the shrink form with folder chooser and all options below; here changing waiting job 2](img/gui_jobs.png){width=100%}
 
@@ -2340,7 +2372,8 @@ is copied to `~/.local/share/icons/hicolor/scalable/apps/mediatools.svg`
 and `.../256x256/apps/mediatools.png` (Icon Theme Specification).
 `StartupWMClass=Mediatools` is the window class of the GUI, so the dock or
 panel groups the open window with the entry. The same can be done in the
-GUI: menu *mediatools > Add to application menu*. Both commands run as
+GUI: menu *Maintenance > Add to application menu* (in the menu
+*mediatools* before 1.27.0). Both commands run as
 normal user and touch only these three files. A desktop may need a new
 login, or a moment, before it shows a new entry.
 
@@ -2392,6 +2425,7 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
+| `test_release_1270.py` | Settings dialog: every template key has one field, checks per kind, only changed keys written with comments kept, unreadable file, flags, privacy lists via `xdg-open`, folders and move of old data; menu *Maintenance* |
 | `test_release_1215.py` | `mediatools status`: advice per version pair, last version line counts, pending reload/stop, missing log, source checkout, exit codes |
 | `test_background.py` | background mode (fork, new session, console file), status file, `mediatools attach` and its Ctrl+C |
 
@@ -2483,6 +2517,14 @@ including the maximum name length.
 **Trash (FreeDesktop)** -- recoverable deletion area used by `gio trash`.
 [Trash specification 1.0](https://specifications.freedesktop.org/trash-spec/trashspec-1.0.html)
 
+**INI file** -- text file of `[section]` headers and `key = value` lines,
+`#` starts a comment; `mediatools.ini` is read with Python's `configparser`.
+[configparser: supported INI file structure](https://docs.python.org/3/library/configparser.html)
+
+**xdg-open** -- opens a file or folder with the application the desktop
+has chosen for its type (text editor, file manager).
+[xdg-open manual](https://portland.freedesktop.org/doc/xdg-open.html)
+
 **UPSERT** -- `INSERT … ON CONFLICT … DO UPDATE` in SQLite; needs a unique
 key. [SQLite UPSERT](https://sqlite.org/lang_upsert.html)
 
@@ -2554,3 +2596,5 @@ Link check of 2026-11-03. "verified" = page content retrieved on that date.
 | [ffplay-all(1), Ubuntu 24.04: log flag `level`](https://manpages.ubuntu.com/manpages/noble/man1/ffplay-all.1.html) | found via search 2026-11-17 |
 | [ffmpeg-formats(1): `fflags discardcorrupt`, `err_detect`](https://mankier.com/1/ffmpeg-formats) | found via search 2026-11-17; repair of a cut-off file checked locally with ffmpeg 6.1.1 |
 | [JSON Lines](https://jsonlines.org/) | standard reference, not retrieved in this session |
+| [Python configparser](https://docs.python.org/3/library/configparser.html) | retrieved 2026-11-30: section "Supported INI File Structure" |
+| [xdg-open manual](https://portland.freedesktop.org/doc/xdg-open.html) | retrieved 2026-11-30 |

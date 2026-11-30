@@ -178,7 +178,7 @@ directory, configuration -- lives in `core`.
 | `DataDir` | folders: XDG layout (config, state, data, cache; since 1.5.0, cache since 1.14.0), one folder from `$MEDIATOOLS_HOME`, or the old `~/scripts/mediatools.d` while it still holds data; `sub()` puts `plans`/`releases` into the data folder, the rest into the state folder; `cache_file()` returns a cache path and moves an old copy from `state/` once |
 | `DataMigration` | `mediatools where --migrate`: moves the old folder's data into the XDG folders; refuses while another mediatools process runs or a target exists; leaves `WHERE-IS-THE-DATA.txt` |
 | `PlacesReport` | `mediatools where`: every folder and file location with the layout in use |
-| `PrivacyLists` | `mediatools privacy`: paths and sizes of the deny/allow list, `--edit` in `$EDITOR`, creates them with modes 700/600 |
+| `PrivacyLists` | `mediatools privacy`: paths and sizes of the deny/allow list, `--edit` in `$EDITOR`, creates them with modes 700/600; in the GUI *Settings > Privacy* opens them with `xdg-open` (since 1.27.0) |
 | `RunLog` | logger to terminal and time-stamped file |
 | `MediaProbe` | ffprobe: duration, codec, video stream |
 | `SelfRestart` | switch of a running shrink to the installed release: `--version` probe, command line (`--foreground -y --continue-log`), `os.execv` (same PID) |
@@ -369,9 +369,12 @@ with `set_defaults`; `Cli.run` calls it with the directory check, so `Cli` needs
 | `JobDialog` | window with every job so far (`JobList`) and the shrink form; adds to the queue, changes a waiting job (`ShrinkQueue.replace`) (since 1.13.1) |
 | `UpdateBar` | notices a newer installed release, offers a restart |
 | `MediaToolsApp` | main window: the shrink monitor, *New job...*, menus *Jobs*, *Reports*, *Maintenance* that open the form or panel windows (since 1.25.0; before: a tab per command) |
-| `ToolWindow`, `ToolWindows` | window of its own for one command form or panel (savings, config editor, file browser), *Close* only hides it and a running command goes on; `ToolWindows` holds them by name and sorts them into the menus (`MENUS`) (since 1.25.0) |
+| `ToolWindow`, `ToolWindows` | window of its own for one command form or panel (savings, config editor, file browser, settings), *Close* only hides it and a running command goes on, `on_show` runs before each showing (since 1.27.0); `ToolWindows` holds them by name and sorts them into the menus (`MENUS`; order and labels of *Maintenance*: `MAINTENANCE`, since 1.27.0) (since 1.25.0) |
+| `SettingField`, `SettingsCatalog` | one INI key with label, kind (`text`, `path`, `integer`, `number`, `choice`, `flag`, `abbreviations`, `relative`, `fixed`) and the check the commands apply; every key of `Config.TEMPLATE` in exactly one section (a test compares both) (since 1.27.0) |
+| `SettingsModel` | loads the values, checks them, writes only the changed keys with `Config.set_value` (comments kept); an unreadable file blocks saving (since 1.27.0) |
+| `SettingsDialog`, `SettingsHooks` | the Settings dialog: section list, a page per section, *Save*, *Cancel*, *Edit file...*; pages *Privacy* (`PrivacyLists`, opened with `Opener`) and *Folders* (`PlacesReport`, `DataMigration`); the hooks connect it to the main window (since 1.27.0) |
 | `CommandForm`, `ConsoleView` | form of a command; live output with answer line and cancel |
-| `ShrinkPanel`, `SavingsPanel`, `ConfigPanel`, `FilesPanel` | shrink dashboard, savings table, INI editor, data folder browser |
+| `ShrinkPanel`, `SavingsPanel`, `ConfigPanel`, `FilesPanel` | shrink dashboard, savings table, INI editor (since 1.27.0 opened by *Edit file...* of the Settings dialog), data folder browser |
 | `CopyMenu` | right-click menu *Copy* / *Copy all* and Ctrl+C for every label, list and text area of the window (class bindings, installed once by the app; since 1.16.0) |
 | `LogArea` | end of the shrink log in the main window: scrolls both ways, follows new lines only while it shows the end, otherwise keeps the line at its upper edge (since 1.15.4) |
 
@@ -1040,7 +1043,10 @@ question per archive is "Apply <branch> and release it as <part>? [y/N]"
    Add the name to `CommandCatalog.SKIP` or `MediaToolsApp.PANEL_COMMANDS`
    only if the command must not get a form of its own. The form window
    lands in the menu *Jobs*; `ToolWindows.MENUS` puts it into *Reports*
-   or *Maintenance*.
+   or *Maintenance* (for *Maintenance* also an entry in
+   `ToolWindows.MAINTENANCE`, which gives order and label).
+8. A new key in `Config.TEMPLATE` needs a `SettingField` in
+   `SettingsCatalog.SECTIONS`; `test_release_1270.py` fails otherwise.
 
 # Glossary
 

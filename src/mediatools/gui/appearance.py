@@ -249,6 +249,7 @@ class Appearance:
         style.configure("TFrame", background=c["bg"])
         style.configure("TLabel", background=c["bg"], foreground=c["fg"])
         style.configure("Hint.TLabel", foreground=c["muted"])
+        style.configure("Note.TLabel", foreground=c["accent"])
         style.configure("Title.TLabel", font="TkHeadingFont")
         style.configure("TButton", background=c["surface"], padding=(3 * pad, pad),
                         relief="flat", borderwidth=1)
