@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-11-30
+
 ### Fixed
 - `mediatools gif` counted, encoded and removed every name of a
   hard-linked GIF separately: the report showed such files several times
