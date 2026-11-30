@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-11-30
+
 ### Changed
 - GUI: the main window is the monitor of the shrink run and its queue; the
   row of tabs is gone. *New job...* and the new menu *Jobs* (*Shrink
