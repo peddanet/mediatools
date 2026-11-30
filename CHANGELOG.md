@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-11-30
+
 ### Added
 - `mediatools gif --convert --retry-failed` tries GIFs again whose
   conversion failed in an earlier run (as `shrink --retry-failed`); without
