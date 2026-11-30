@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-11-30
+
 ### Added
 - `mediatools gif --convert` and `--commit` keep the computer from
   sleeping while they run (systemd inhibitor lock `sleep:idle`, as
