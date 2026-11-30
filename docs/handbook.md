@@ -215,7 +215,13 @@ and release it as <part>? [y/N]"; before it the terminal bell rings and,
 in a desktop session with `notify-send` (package `libnotify-bin`), a
 notice appears, so the question does not wait unnoticed in a background
 window (`NO_NOTIFY=1` switches the notice off); `-y` answers the
-questions with yes. The
+questions with yes, and so does `[update] yes = yes` in the configuration
+(since 1.24.0). A branch `feature/<name>` left over from an earlier run of
+the same archive - its release failed, for example because a check on
+GitHub could not install a package - is deleted before the archive is
+applied again (asked once without `-y`), provided it holds exactly the
+result tree of the archive; a branch of that name with other changes still
+stops the run with the command to delete it. The
 output has the common look of the developer tools (block titles, `✔ PASS`
 / `✘ FAIL` / `– SKIP` lines, colours in the terminal only; the log file
 holds plain text). Details: `docs/developer.md`, "Applying delivered patch
@@ -349,6 +355,7 @@ mediatools config               # print the effective values incl. defaults
 | `[snapshot] retain_*` | alpha 7, beta 4, gamma 12, delta 2 | snapshots per level; 0 disables a level |
 | `[snapshot] exclude` | `newShrinkedFiles/` | rsync exclude patterns |
 | `[snapshot] max_deletions` | 500 | abort threshold of a run |
+| `[update] yes` | empty | `yes`: `mediatools update` asks nothing, the same as `--yes` |
 
 A missing or invalid value stops the command with a message that names the
 key and the expected format.
@@ -2361,7 +2368,7 @@ instead of opening windows on the desktop.
 | `test_shrink_run.py` | run loop: two-stage Ctrl+C, SIGHUP, journal order, leftovers, forecast, HEVC set-aside, codec cache, cache checkpoints |
 | `test_runcontrol.py` | PID and stop files, `mediatools stop` during a run and without a run |
 | `test_results_inhibit.py` | result table layout and wrapping, report file of a run, sleep lock held/refused/missing |
-| `test_apply_release.py` | `mediatools update` / `apply-release.sh`: newer release installed first, patch archives with `patch.info` (newest copy, copies by content and branch, applied before, released, old copy, refused old format), hash guards, a patch that does not apply, chain of merge-only archives up to a release, release through `tools/release.sh` |
+| `test_apply_release.py` | `mediatools update` / `apply-release.sh`: newer release installed first, patch archives with `patch.info` (newest copy, copies by content and branch, applied before, released, old copy, refused old format), hash guards, a patch that does not apply, chain of merge-only archives up to a release, release through `tools/release.sh`, a left-over branch of the same archive (deleted) or with other changes (stop), `[update] yes` |
 | `test_release_tools.py` | copy of the dev-conventions bundle v21 (skipped while `tools/bundle.sha256` matches): `tools/release.sh` (GitHub variant, fake `gh`) and `tools/same-code.sh`: feature, merge-only, release with one check run and direct push, fallback when pushes are refused, parallel work, hotfix, conflicts, red checks, failed tag check, refusals |
 | `test_release_1140.py` | `install.sh` move to the XDG layout (old link, old venv in use, unit rewrite), cache folder, privacy refusal, menu entry, venv activation of `check.sh`, *Stop, then next* |
 | `test_copy_menu.py` | right-click menu and Ctrl+C: marked text or everything of a text area, selected or all rows of a list, text of a label |

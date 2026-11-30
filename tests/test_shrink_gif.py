@@ -90,7 +90,7 @@ class FakeConverter:
         self.answer = answer
         self.aborted = False
 
-    def convert(self, _gif: str, target: str) -> tuple[bool, str]:
+    def convert(self, _gif: str, target: str, _on_progress: object = None) -> tuple[bool, str]:
         """Return the fixed answer, writing a small video when it is ok.
 
         Args:
