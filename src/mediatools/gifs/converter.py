@@ -5,6 +5,7 @@ import contextlib
 import os
 import re
 import subprocess  # nosec B404 - runs ffmpeg/ffprobe with argument lists, never a shell
+import threading
 
 
 class GifConverter:
@@ -17,9 +18,13 @@ class GifConverter:
     pixel. ``fps-num=25`` only tells the rate control what to expect: SVT-AV1
     refuses the 100 fps that GIF time stamps can look like.
 
-    A result counts only if it decodes, has as many frames as the GIF and
-    is smaller than the GIF. GIFs with transparent pixels are not converted:
-    MP4 video has no transparency.
+    A result counts only if it decodes, has as many frames as the decoded
+    GIF and is smaller than the GIF. GIFs with transparent pixels are not
+    converted: MP4 video has no transparency.
+
+    ffmpeg and ffprobe run in a session of their own, so a Ctrl+C in the
+    terminal reaches only mediatools, which decides what happens
+    (:meth:`abort`).
 
     Attributes:
         ffmpeg: ffmpeg executable.
@@ -31,6 +36,7 @@ class GifConverter:
              "-svtav1-params", "fps-num=25:fps-den=1"]
     PAD = "pad=ceil(iw/2)*2:ceil(ih/2)*2"
     LABEL = "AV1 4:2:0 CRF 30"
+    MIN_EDGE = 64                 # SVT-AV1 refuses a width or height below 64 pixels
 
     def __init__(self, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe", timeout: int = 3600):
         """Store the executables.
@@ -43,6 +49,9 @@ class GifConverter:
         self.ffmpeg = ffmpeg
         self.ffprobe = ffprobe
         self.timeout = timeout
+        self.aborted = False
+        self._procs: set[subprocess.Popen] = set()
+        self._lock = threading.Lock()
 
     def _run(self, cmd: list[str]) -> subprocess.CompletedProcess:
         """Run a command quietly.
@@ -53,8 +62,46 @@ class GifConverter:
         Returns:
             The finished process (output captured as text).
         """
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout,  # nosec B603
-                              check=False)
+        if self.stopped():
+            return subprocess.CompletedProcess(cmd, -9, "", "aborted")
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # nosec B603
+                              stdin=subprocess.DEVNULL, text=True, start_new_session=True) as proc:
+            with self._lock:
+                self._procs.add(proc)
+                late = self.aborted
+            if late:
+                proc.kill()
+            try:
+                out, err = proc.communicate(timeout=self.timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise
+            finally:
+                with self._lock:
+                    self._procs.discard(proc)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+    def stopped(self) -> bool:
+        """Tell whether :meth:`abort` was called.
+
+        Returns:
+            True after an abort.
+        """
+        return self.aborted
+
+    def abort(self) -> None:
+        """Kill every running ffmpeg/ffprobe and refuse new ones.
+
+        The GIFs in work end with the reason ``interrupted``; their
+        temporary files are removed, nothing else is touched.
+        """
+        with self._lock:
+            self.aborted = True
+            procs = list(self._procs)
+        for proc in procs:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
 
     def packets(self, path: str) -> int:
         """Count the frames of a file without decoding them.
@@ -83,6 +130,22 @@ class GifConverter:
         out = result.stdout.strip()
         return int(out) if result.returncode == 0 and out.isdigit() else 0
 
+    def dimensions(self, path: str) -> tuple[int, int]:
+        """Width and height of the first video stream.
+
+        Args:
+            path: GIF or video.
+
+        Returns:
+            ``(width, height)``, ``(0, 0)`` if unknown.
+        """
+        out = self._run([self.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                         "stream=width,height", "-of", "csv=p=0:s=x", path]).stdout.strip()
+        parts = out.split("x")
+        if len(parts) == 2 and all(part.isdigit() for part in parts):
+            return int(parts[0]), int(parts[1])
+        return 0, 0
+
     def transparent(self, path: str) -> bool:
         """Tell whether any pixel of any frame is not fully opaque.
 
@@ -98,6 +161,52 @@ class GifConverter:
         values = [int(v) for v in re.findall(r"YMIN=(\d+)", result.stdout + result.stderr)]
         return any(v < 255 for v in values)
 
+    def refusal(self, gif: str) -> str:
+        """Reason why a GIF is not converted at all, or "".
+
+        Args:
+            gif: Source GIF.
+
+        Returns:
+            ``small: ...``, ``transparent: ...``, ``interrupted: ...`` or "".
+        """
+        width, height = self.dimensions(gif)
+        if 0 < min(width, height) < self.MIN_EDGE:
+            return f"small: {width}x{height} pixels, SVT-AV1 needs at least {self.MIN_EDGE}x{self.MIN_EDGE}"
+        if self.transparent(gif):
+            return "interrupted: stopped by the user" if self.stopped() else \
+                "transparent: MP4 video cannot keep transparent pixels"
+        return ""
+
+    def _encode(self, gif: str, tmp: str) -> str:
+        """Encode to ``tmp`` and check the result.
+
+        Args:
+            gif: Source GIF.
+            tmp: Temporary video path.
+
+        Returns:
+            "" if the video passed every check, else the reason.
+        """
+        result = self._run([self.ffmpeg, "-nostdin", "-y", "-hide_banner", "-v", "error", "-i", gif,
+                            "-map", "0:v:0", "-an", "-vf", self.PAD, "-fps_mode", "passthrough",
+                            "-movflags", "+faststart", *self.CODEC, "-f", "mp4", tmp])
+        if self.stopped():
+            return "interrupted: stopped by the user"
+        if result.returncode != 0 or not os.path.exists(tmp):
+            last = (result.stderr.strip().splitlines() or ["no output"])[-1]
+            return f"failed: ffmpeg: {last[:160]}"
+        want = self.decoded_frames(gif)
+        got = self.decoded_frames(tmp)
+        if self.stopped():
+            return "interrupted: stopped by the user"
+        if not got or got != want:
+            return f"failed: video has {got} decodable frame(s), the GIF {want}"
+        before, after = os.path.getsize(gif), os.path.getsize(tmp)
+        if after >= before:
+            return f"larger: video not smaller than the GIF ({before / 1e6:.1f} MB -> {after / 1e6:.1f} MB)"
+        return ""
+
     def convert(self, gif: str, target: str) -> tuple[bool, str]:
         """Encode a GIF and keep the video only if it passes every check.
 
@@ -110,25 +219,13 @@ class GifConverter:
 
         Returns:
             ``(True, "")`` or ``(False, reason)``; the reason starts with
-            ``transparent``, ``larger`` or ``failed``.
+            ``small``, ``transparent``, ``larger``, ``failed`` or ``interrupted``.
         """
-        if self.transparent(gif):
-            return False, "transparent: MP4 video cannot keep transparent pixels"
         tmp = os.path.join(os.path.dirname(target), f".{os.path.basename(target)}.gifconv-{os.getpid()}")
         try:
-            result = self._run([self.ffmpeg, "-nostdin", "-y", "-hide_banner", "-v", "error", "-i", gif,
-                                "-map", "0:v:0", "-an", "-vf", self.PAD, "-fps_mode", "passthrough",
-                                "-movflags", "+faststart", *self.CODEC, "-f", "mp4", tmp])
-            if result.returncode != 0 or not os.path.exists(tmp):
-                last = (result.stderr.strip().splitlines() or ["no output"])[-1]
-                return False, f"failed: ffmpeg: {last[:160]}"
-            want = self.packets(gif)
-            got = self.decoded_frames(tmp)
-            if not got or got != want:
-                return False, f"failed: video has {got} decodable frame(s), the GIF {want}"
-            before, after = os.path.getsize(gif), os.path.getsize(tmp)
-            if after >= before:
-                return False, f"larger: video not smaller than the GIF ({before / 1e6:.1f} MB -> {after / 1e6:.1f} MB)"
+            reason = self.refusal(gif) or self._encode(gif, tmp)
+            if reason:
+                return False, reason
             os.replace(tmp, target)
             return True, ""
         except subprocess.TimeoutExpired:

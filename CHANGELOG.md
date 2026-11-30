@@ -5,6 +5,33 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-11-30
+
+### Added
+- `mediatools gif --convert --retry-failed` tries GIFs again whose
+  conversion failed in an earlier run (as `shrink --retry-failed`); without
+  it the run names how many failed GIFs it skips.
+- `gif --convert` reports a resumed run ("resuming: N GIF file(s), X GB,
+  converted in earlier runs"), logs every finished GIF with its sizes and
+  names the GIFs in work in the progress line.
+
+### Fixed
+- `gif --convert` now follows the signal contract of `shrink`: the first
+  Ctrl+C stops after the running GIFs and cancels the queued ones, a second
+  Ctrl+C (or SIGTERM, SIGHUP) aborts the running ones; an aborted GIF is not
+  recorded and is converted next time; the run ends with exit code 130.
+  Before, Ctrl+C left the thread pool waiting for every queued GIF, killed
+  the running ffmpeg processes, could record them as failed and ended in a
+  traceback. ffmpeg and ffprobe now run in a session of their own, so a
+  terminal Ctrl+C reaches only mediatools.
+- The frame check compares the video with the **decoded** GIF frames
+  instead of the GIF's packets.
+- GIFs narrower or lower than 64 pixels are left out with the status
+  `small` and a clear reason; SVT-AV1 refuses such sizes, which used to
+  give an unexplained ffmpeg failure.
+- `gif --jobs` has no default `0` any more (the GUI form showed "0"); an
+  empty value means a quarter of the CPU threads.
+
 ## [1.21.0] - 2026-11-30
 
 ### Added
