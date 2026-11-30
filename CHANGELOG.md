@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-11-30
+
 ### Added
 - `mediatools gif [PATH]` turns animated GIFs into AV1 videos (SVT-AV1
   4:2:0 CRF 30, chosen by a visual comparison: 2-9 % of the GIF size).
