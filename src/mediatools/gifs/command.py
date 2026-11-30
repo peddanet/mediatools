@@ -5,7 +5,9 @@ import argparse
 import concurrent.futures
 import logging
 import os
+import signal
 import stat
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -103,6 +105,10 @@ class GifCommand:
         self.config = config or Config()
         self.data = data or DataDir()
         self.converter = converter or GifConverter()
+        self.log = logging.getLogger("mediatools")
+        self.flags = {"stop": False, "abort": False}
+        self.running: dict[str, float] = {}
+        self._lock = threading.Lock()
 
     @staticmethod
     def add_parser(sub: argparse._SubParsersAction) -> None:
@@ -121,8 +127,10 @@ class GifCommand:
         cmd.add_argument("--commit", action="store_true",
                          help="remove the converted GIFs (folders of a downloader with campaign "
                               "tables keep x.gif as a link to x.mp4); asks first")
-        cmd.add_argument("--jobs", type=int, default=0, metavar="N",
+        cmd.add_argument("--jobs", type=int, default=None, metavar="N",
                          help="GIFs encoded at the same time (default: a quarter of the CPU threads)")
+        cmd.add_argument("--retry-failed", action="store_true",
+                         help="include GIFs whose conversion failed in an earlier run")
         cmd.add_argument("--yes", action="store_true", help="do not ask before --commit")
         cmd.set_defaults(handler=lambda directory, args: GifCommand(directory).run(args))
 
@@ -154,7 +162,7 @@ class GifCommand:
         inhibitor.start()
         try:
             if args.convert:
-                return self.convert(items, args.jobs, log)
+                return self.convert(items, args.jobs, log, args.retry_failed)
             return self.commit(root, items, log, Prompt(assume_yes=args.yes))
         finally:
             inhibitor.stop()
@@ -286,15 +294,17 @@ class GifCommand:
                  len(todo), size / 1e9, size * (1 - self.ESTIMATE) / 1e9, self.ESTIMATE * 100)
 
     @staticmethod
-    def pending(item: Item) -> bool:
+    def pending(item: Item, retry_failed: bool = False) -> bool:
         """Tell whether a GIF still has to be converted.
 
         Args:
             item: Scan item.
+            retry_failed: Also GIFs whose last attempt failed.
 
         Returns:
-            True for new GIFs and for GIFs whose last attempt was made on a
-            file of another size; never for folders of a downloader with a ``medias`` table.
+            True for new GIFs, for GIFs whose last attempt was made on a file
+            of another size and, with ``retry_failed``, for failed GIFs; never
+            for folders of a downloader with a ``medias`` table.
         """
         if item["kind"] == OriginFinder.MEDIAS:
             return False
@@ -303,7 +313,7 @@ class GifCommand:
             return True
         if row["status"] in ("converted", "committed"):
             return False
-        return row["size"] != item["size"]
+        return row["size"] != item["size"] or (retry_failed and row["status"] == "failed")
 
     def _record_all(self, item: Item, **values) -> None:
         """Write the same row for every name of a GIF file.
@@ -328,6 +338,25 @@ class GifCommand:
         Returns:
             ``(item, status, reason)``.
         """
+        if self.flags["stop"]:
+            return item, "not started", ""
+        with self._lock:
+            self.running[item["path"]] = time.monotonic()
+        try:
+            return self._convert_item(item)
+        finally:
+            with self._lock:
+                self.running.pop(item["path"], None)
+
+    def _convert_item(self, item: Item) -> tuple[Item, str, str]:
+        """Convert one GIF file (body of :meth:`_convert_one`).
+
+        Args:
+            item: Scan item.
+
+        Returns:
+            ``(item, status, reason)``; ``interrupted`` is not recorded.
+        """
         video = GifRecords.video_name(item["path"])
         if any(os.path.lexists(GifRecords.video_name(n["path"])) for n in item["names"]):
             reason = "taken: a file with the video's name exists already"
@@ -337,6 +366,8 @@ class GifCommand:
         ok, reason = self.converter.convert(item["path"], video)
         if not ok:
             status = reason.split(":", 1)[0]
+            if status == "interrupted":
+                return item, status, reason
             self._record_all(item, size=item["size"], sha256=digest, status=status, reason=reason)
             return item, status, reason
         for name in item["names"][1:]:
@@ -345,52 +376,142 @@ class GifCommand:
                          video_size=os.path.getsize(video), status="converted")
         return item, "converted", ""
 
-    def convert(self, items: list[Item], jobs: int, log: logging.Logger) -> int:
-        """Convert the pending GIFs, several at a time.
+    def on_signal(self, signum: int, _frame: object = None) -> None:
+        """First Ctrl+C: stop after the running GIFs; second Ctrl+C, SIGTERM, SIGHUP: abort them.
+
+        Same contract as ``shrink``. Only flags are set and ffmpeg is told
+        to stop; an aborted GIF is not recorded and is tried again next time.
+
+        Args:
+            signum: Number of the received signal.
+        """
+        if signum != signal.SIGINT or self.flags["stop"]:
+            self.flags["stop"] = self.flags["abort"] = True
+            self.log.warning("aborting the running GIF(s) now - nothing is recorded for them, "
+                             "they are converted next time")
+            self.converter.abort()
+            return
+        self.flags["stop"] = True
+        self.log.warning("stopping after the running GIF(s) (press Ctrl+C again to abort them)")
+
+    def _progress(self, done: int, total: int, done_bytes: int, total_bytes: int, saved: int,
+                  start: float) -> None:
+        """Log one progress line with the files in work.
+
+        Args:
+            done: Files finished in this run.
+            total: Files of this run.
+            done_bytes: Bytes finished in this run.
+            total_bytes: Bytes of this run.
+            saved: Bytes saved in this run.
+            start: Start of this run (monotonic).
+        """
+        elapsed = max(time.monotonic() - start, 1e-6)
+        left = (total_bytes - done_bytes) / max(done_bytes / elapsed, 1) / 60
+        with self._lock:
+            now = sorted(self.running, key=self.running.__getitem__)
+        names = ", ".join(os.path.basename(p) for p in now[:3]) + (f" (+{len(now) - 3})" if len(now) > 3 else "")
+        self.log.info("  [%i/%i] %.1f of %.1f GB, saved %.1f GB, about %.0f min left - now: %s", done, total,
+                      done_bytes / 1e9, total_bytes / 1e9, saved / 1e9, left, names or "-")
+
+    def _announce(self, items: list[Item], retry_failed: bool, log: logging.Logger) -> list[Item]:
+        """Report earlier runs and pick the GIFs of this run.
 
         Args:
             items: Scan result.
-            jobs: Parallel encodes; 0 = a quarter of the CPU threads.
+            retry_failed: Also GIFs whose last attempt failed.
             log: Logger.
 
         Returns:
-            0, or 1 if a GIF failed.
+            The GIFs to convert now.
         """
-        todo = [i for i in items if self.pending(i)]
+        earlier = [i for i in items if i["row"] and i["row"]["status"] in ("converted", "committed")]
+        if earlier:
+            log.info("resuming: %i GIF file(s), %.1f GB, converted in earlier runs - skipped",
+                     len(earlier), sum(i["size"] for i in earlier) / 1e9)
+        failed = sum(1 for i in items if i["row"] and i["row"]["status"] == "failed"
+                     and not self.pending(i, retry_failed))
+        if failed:
+            log.info("%i GIF file(s) failed in an earlier run and are skipped (--retry-failed tries them again)",
+                     failed)
+        return [i for i in items if self.pending(i, retry_failed)]
+
+    def _account(self, result: tuple[Item, str, str], tally: Counter, log: logging.Logger) -> None:
+        """Count and log one finished GIF.
+
+        Args:
+            result: ``(item, status, reason)`` from :meth:`_convert_one`.
+            tally: Counts per status plus ``done``, ``bytes`` and ``saved``.
+            log: Logger.
+        """
+        item, status, reason = result
+        tally[status] += 1
+        if status == "not started":
+            return
+        tally["done"] += 1
+        tally["bytes"] += item["size"]
+        name = os.path.basename(item["path"])
+        if status == "converted":
+            after = os.path.getsize(GifRecords.video_name(item["path"]))
+            tally["saved"] += item["size"] - after
+            log.info("  done %s: %.1f MB -> %.1f MB", name, item["size"] / 1e6, after / 1e6)
+        elif status in ("failed", "interrupted"):
+            log.warning("%s: %s - %s", status, item["path"], reason)
+        else:
+            log.info("  %s %s: %s", status, name, reason)
+
+    def convert(self, items: list[Item], jobs: int | None, log: logging.Logger,
+                retry_failed: bool = False) -> int:
+        """Convert the pending GIFs, several at a time, with the shrink signal contract.
+
+        Args:
+            items: Scan result.
+            jobs: Parallel encodes; None or 0 = a quarter of the CPU threads.
+            log: Logger.
+            retry_failed: Also GIFs whose last attempt failed.
+
+        Returns:
+            0, 1 if a GIF failed, 130 if stopped by Ctrl+C or a signal.
+        """
+        todo = self._announce(items, retry_failed, log)
         if not todo:
             log.info("nothing to convert")
             return 0
         jobs = jobs or max(1, (os.cpu_count() or 4) // 4)
         total = sum(i["size"] for i in todo)
-        log.info("converting %i GIF(s), %.1f GB, %i at a time, %s; largest first",
-                 len(todo), total / 1e9, jobs, self.converter.LABEL)
-        counts: Counter = Counter()
-        done_bytes = saved = 0
+        log.info("converting %i GIF(s), %.1f GB, %i at a time, %s; largest first; Ctrl+C stops after the "
+                 "running GIFs, twice aborts them", len(todo), total / 1e9, jobs, self.converter.LABEL)
+        self.log, self.flags, self.running = log, {"stop": False, "abort": False}, {}
+        handlers = {sig: signal.signal(sig, self.on_signal) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        tally: Counter = Counter()
         start = last = time.monotonic()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-            futures = [pool.submit(self._convert_one, item) for item in todo]
-            for future in concurrent.futures.as_completed(futures):
-                item, status, reason = future.result()
-                counts[status] += 1
-                done_bytes += item["size"]
-                if status == "converted":
-                    saved += item["size"] - os.path.getsize(GifRecords.video_name(item["path"]))
-                else:
-                    log.debug("%s: %s", item["path"], reason)
-                if status == "failed":
-                    log.warning("failed: %s - %s", item["path"], reason)
-                now = time.monotonic()
-                if now - last >= self.PROGRESS_SECONDS:
-                    rate = done_bytes / max(now - start, 1e-6)
-                    log.info("  %i/%i GIF(s), %.1f of %.1f GB, %.1f GB saved so far, about %.0f min left",
-                             sum(counts.values()), len(todo), done_bytes / 1e9, total / 1e9, saved / 1e9,
-                             (total - done_bytes) / max(rate, 1) / 60)
-                    last = now
-        log.info("done in %.0f min: %s; %.1f GB will be free after --commit",
-                 (time.monotonic() - start) / 60,
-                 ", ".join(f"{name} {count}" for name, count in sorted(counts.items())), saved / 1e9)
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+        try:
+            pending = {pool.submit(self._convert_one, item) for item in todo}
+            while pending:
+                finished, pending = concurrent.futures.wait(pending, timeout=self.PROGRESS_SECONDS,
+                                                            return_when=concurrent.futures.FIRST_COMPLETED)
+                for future in finished:
+                    self._account(future.result(), tally, log)
+                if self.flags["stop"]:
+                    for future in pending:
+                        future.cancel()
+                if time.monotonic() - last >= self.PROGRESS_SECONDS:
+                    self._progress(tally["done"], len(todo), tally["bytes"], total, tally["saved"], start)
+                    last = time.monotonic()
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
+        summary = {k: v for k, v in tally.items() if k not in ("not started", "done", "bytes", "saved")}
+        log.info("done in %.0f min: %s; %.1f GB will be free after --commit", (time.monotonic() - start) / 60,
+                 ", ".join(f"{name} {count}" for name, count in sorted(summary.items())), tally["saved"] / 1e9)
+        if self.flags["stop"]:
+            log.warning("stopped by the user: %i GIF file(s) left - the next --convert continues",
+                        len(todo) - tally["done"])
+            return 130
         log.info("check some videos, then: mediatools gif --commit")
-        return 1 if counts["failed"] else 0
+        return 1 if tally["failed"] else 0
 
     def commit(self, root: str, items: list[Item], log: logging.Logger, prompt: Prompt) -> int:
         """Remove the converted GIFs after a final check.

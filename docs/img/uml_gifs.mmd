@@ -13,10 +13,15 @@ classDiagram
     +settle(items)
     -_returned(records, path, row, log)
     +report(items, log)
-    +pending(item)
+    +pending(item, retry_failed)
     -_record_all(item, values)
     -_convert_one(item)
-    +convert(items, jobs, log)
+    -_convert_item(item)
+    +on_signal(signum, _frame)
+    -_progress(done, total, done_bytes, total_bytes, saved, start)
+    -_announce(items, retry_failed, log)
+    -_account(result, tally, log)
+    +convert(items, jobs, log, retry_failed)
     +commit(root, items, log, prompt)
   }
   class Item {
@@ -42,9 +47,14 @@ classDiagram
     +timeout
     +init(ffmpeg, ffprobe, timeout)
     -_run(cmd)
+    +stopped()
+    +abort()
     +packets(path)
     +decoded_frames(path)
+    +dimensions(path)
     +transparent(path)
+    +refusal(gif)
+    -_encode(gif, tmp)
     +convert(gif, target)
   }
   class OriginFinder {

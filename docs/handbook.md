@@ -1903,7 +1903,7 @@ video has no transparency (status `transparent`). An existing `x.mp4` that
 was not written by this command is never overwritten (status `taken`).
 Results are stored per folder in the table `gifs` of the shrink database
 (`[shrink] db_name`): name, size, SHA-256, video name and size, status
-(`converted`, `committed`, `transparent`, `larger`, `failed`, `taken`),
+(`converted`, `committed`, `small`, `transparent`, `larger`, `failed`, `taken`),
 reason, time. A GIF whose last attempt failed is tried again only when its
 size changed.
 
@@ -1945,6 +1945,22 @@ encoded a second time: the row goes back to `converted` with the reason
 `--commit` removes the file again. A different file with the same name is
 treated as a new GIF.
 
+**Stopping and resuming.** `--convert` follows the same rules as `shrink`:
+the first Ctrl+C stops after the GIFs in work (no new one starts), the
+second Ctrl+C - or SIGTERM, SIGHUP - aborts them at once. An aborted GIF
+leaves nothing behind (its temporary file is removed) and is not recorded,
+so the next `--convert` converts it. ffmpeg runs in a session of its own and
+does not see the terminal's Ctrl+C. A run stopped this way ends with exit
+code 130 and names how many GIFs are left. The next run starts with
+`resuming: N GIF file(s), X GB, converted in earlier runs`. Every finished
+GIF is logged with its old and new size; the progress line (every 30 s)
+names the GIFs in work.
+
+**Failed GIFs** are skipped by later runs and counted at the start;
+`--retry-failed` tries them again. GIFs below 64 x 64 pixels get the status
+`small` (SVT-AV1 needs at least 64 pixels in each direction) and are left
+alone. The frame check compares the video with the decoded GIF frames.
+
 **Sleep.** `--convert` and `--commit` hold a systemd inhibitor lock
 against sleep and idle for their whole run, like `shrink` (see [Sleep and
 idle lock](#sleep-and-idle-lock)); wrapping them in `systemd-inhibit` is not
@@ -1953,7 +1969,7 @@ needed. The report without options takes no lock.
 Symbolic links are skipped by every mediatools scan, so the links in the
 folders of the `campaign` downloader are neither shrunk nor flattened nor counted as duplicates.
 `--convert` and `--commit` refuse to run while a shrink job runs (exit code
-3): both use the same databases and the CPU. Exit codes: 0 done, 1 a GIF
+3): both use the same databases and the CPU. Exit codes: 0 done, 130 stopped by Ctrl+C or a signal, 1 a GIF
 failed (convert) or could not be removed (commit), 2 `--convert` and
 `--commit` together, 3 shrink job running.
 
