@@ -126,6 +126,8 @@ class Shrinker:
 
     RESTART = 4
 
+    NOUN = "videos"
+
     def __init__(self, root: str, logger, opts: ShrinkOptions | None = None,
                  encoder: HevcEncoder | None = None, probe: MediaProbe | None = None,
                  durations: DurationCache | None = None,
@@ -266,8 +268,7 @@ class Shrinker:
         Returns:
             See :meth:`run`.
         """
-        mode = "keep copies" if self.opts.keep_copies else "replace originals"
-        self.log.info("shrink root: %s  mode: %s  order: %s", self.root, mode, self.opts.order)
+        self.log.info("shrink root: %s  mode: %s  order: %s", self.root, self.mode_text(), self.opts.order)
         job = self.state["job"]
         if job is not None:
             self.log.info("shrink job: %s", json.dumps({**job.as_dict(), **self.settings()},
@@ -314,6 +315,14 @@ class Shrinker:
         if self.flags["stop"]:
             return 1
         return 2 if self.found["failed"] else 0
+
+    def mode_text(self) -> str:
+        """Describe what the run does with the originals.
+
+        Returns:
+            ``keep copies`` or ``replace originals``.
+        """
+        return "keep copies" if self.opts.keep_copies else "replace originals"
 
     def settings(self) -> dict[str, object]:
         """Return the settings of this run that do not define the job.
@@ -390,7 +399,7 @@ class Shrinker:
         self.state["encoders"] = self._slots()
         table = SlotTable(len(self.state["encoders"]))
         pending = deque(todo)
-        self.log.info("encoding up to %i videos at the same time", self.opts.jobs)
+        self.log.info("encoding up to %i %s at the same time", self.opts.jobs, self.NOUN)
         with ThreadPoolExecutor(max_workers=self.opts.jobs) as pool:
             while True:
                 self._poll_stop(force=True)

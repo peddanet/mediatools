@@ -26,6 +26,7 @@ mediatools rename-db rename shrink databases: rename-db OLD NEW [PATH]
 mediatools db-check  find (--fix: repair) shrink databases shared by directories
 mediatools duplicates report identical files and likely copies; --link: hard links
 mediatools gif       animated GIFs become AV1 videos: report, --convert, --commit
+                     (as a shrink run: mediatools shrink --media gif, then --accept)
 mediatools where     where configuration, logs, state and data are kept
 ```
 
@@ -92,6 +93,7 @@ mediatools rename-db rename shrink databases: rename-db OLD NEW [PATH]
 mediatools db-check  find (--fix: repair) shrink databases shared by directories
 mediatools duplicates report identical files and likely copies; --link: hard links
 mediatools gif       animated GIFs become AV1 videos: report, --convert, --commit
+                     (as a shrink run: mediatools shrink --media gif, then --accept)
 mediatools where     where configuration, logs, state and data are kept
 ```
 
