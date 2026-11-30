@@ -309,11 +309,11 @@ loops.
 
 | Class | Responsibility |
 |---|---|
-| `GifCommand` | the command `gif`: scan (largest first, origin and row per GIF), report, `--convert` in a thread pool (each job runs ffmpeg), `--commit` via `GifCommitter`; recognises GIFs downloaded again by their digest (since 1.20.0) |
+| `GifCommand` | the command `gif`: scan (one item per inode with all its names, largest first, origin and row per name), report, `--convert` in a thread pool (each job runs ffmpeg), `--commit` via `GifCommitter`; recognises GIFs downloaded again by their digest (since 1.20.0) |
 | `GifConverter` | ffmpeg/ffprobe: transparency (`alphaextract` + `signalstats` YMIN < 255), SVT-AV1 4:2:0 CRF 30 to a hidden temporary name, full decode and frame count, size check, `os.replace` |
 | `OriginFinder` | origin of a folder by the nearest downloader database above it (`medias`, `campaign`, `plain`), read-only, cached per folder |
 | `GifRecords` | table `gifs` in the folder's shrink database; SHA-256 of a file |
-| `GifCommitter` | further names of a GIF's inode in the tree, plan as JSON, checked removal: `.mp4` hard links for further names, symlink for folders of the `campaign` downloader, delete elsewhere |
+| `GifCommitter` | steps per inode with all scanned names; further names of the inode (e.g. `_flat`), plan as JSON, checked removal (every name still the same inode, every `.mp4` name the same video): `.mp4` hard links for further names, symlink for folders of the `campaign` downloader, delete elsewhere |
 
 `ShrinkDatabase._rebuild` copies the `gifs` table with its own schema, so a
 shared database that gets a file of its own keeps the GIF records.

@@ -10,14 +10,18 @@ classDiagram
     +run(args)
     +records(folder)
     +scan(root, min_size, log)
+    +settle(items)
     -_returned(records, path, row, log)
     +report(items, log)
     +pending(item)
+    -_record_all(item, values)
     -_convert_one(item)
     +convert(items, jobs, log)
     +commit(root, items, log, prompt)
   }
   class Item {
+  }
+  class Name {
   }
   class GifCommitter {
     +log
@@ -26,8 +30,11 @@ classDiagram
     +write(path, steps)
     -_relink(step)
     +apply(steps, digest, done)
+    +unchanged(step, digest)
   }
   class Step {
+  }
+  class StepName {
   }
   class GifConverter {
     +ffmpeg
@@ -65,5 +72,8 @@ classDiagram
   GifCommand ..> Item
   GifCommand ..> OriginFinder
   GifCommand ..> Step
+  Item ..> Name
   GifCommitter ..> OriginFinder
   GifCommitter ..> Step
+  Step ..> StepName
+  GifRecords ..> Name

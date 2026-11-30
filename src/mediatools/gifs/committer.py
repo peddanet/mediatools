@@ -5,29 +5,42 @@ import contextlib
 import json
 import logging
 import os
+import stat
 from collections.abc import Callable
 from typing import TypedDict
 
 from mediatools.gifs.origin import OriginFinder
 
 
-class Step(TypedDict):
-    """One GIF to remove.
+class StepName(TypedDict):
+    """One name of the GIF file to remove.
 
     Keys:
-        gif: Path of the GIF.
-        video: Path of the video that replaces it.
-        size: GIF size in bytes (as recorded).
-        sha256: GIF digest (as recorded).
-        kind: Downloader of the folder (``campaign`` gets a link).
-        others: Further names of the GIF's data (hard links, e.g. in ``_flat``).
+        gif: Path of the name.
+        video: Its ``.mp4`` name (a hard link of the one video).
+        kind: Downloader of its folder (``campaign`` gets a link).
     """
 
     gif: str
     video: str
+    kind: str
+
+
+class Step(TypedDict):
+    """One GIF file to remove, with every name the scan found.
+
+    Keys:
+        names: The names below the root (``_flat`` excluded); the first is
+            the one the video was encoded from.
+        size: GIF size in bytes (as recorded).
+        sha256: GIF digest (as recorded).
+        others: Further names of the GIF's data the scan did not see (hard
+            links, e.g. in ``_flat``).
+    """
+
+    names: list[StepName]
     size: int
     sha256: str
-    kind: str
     others: list[str]
 
 
@@ -69,8 +82,8 @@ class GifCommitter:
         """
         wanted: dict[tuple[int, int], Step] = {}
         for step in steps:
-            info = os.stat(step["gif"])
-            if info.st_nlink > 1:
+            info = os.stat(step["names"][0]["gif"])
+            if info.st_nlink > len(step["names"]):
                 wanted[(info.st_dev, info.st_ino)] = step
         if not wanted:
             return
@@ -81,7 +94,7 @@ class GifCommitter:
                 with contextlib.suppress(OSError):
                     info = os.lstat(path)
                     found = wanted.get((info.st_dev, info.st_ino))
-                    if found is not None and path != found["gif"]:
+                    if found is not None and path not in {n["gif"] for n in found["names"]}:
                         found["others"].append(path)
 
     @staticmethod
@@ -105,7 +118,7 @@ class GifCommitter:
         Returns:
             True if every further name was replaced.
         """
-        video = os.stat(step["video"])
+        video = os.stat(step["names"][0]["video"])
         for other in step["others"]:
             target = os.path.splitext(other)[0] + ".mp4"
             if os.path.lexists(target):
@@ -114,7 +127,7 @@ class GifCommitter:
                     self.log.warning("kept: a further name of a GIF cannot get its .mp4 name (taken): %s", other)
                     return False
             else:
-                os.link(step["video"], target)
+                os.link(step["names"][0]["video"], target)
             os.remove(other)
         return True
 
@@ -133,28 +146,57 @@ class GifCommitter:
         """
         result = {"removed": 0, "linked": 0, "skipped": 0, "error": 0, "freed": 0}
         for step in steps:
+            first = step["names"][0]["gif"]
             try:
-                if not os.path.isfile(step["video"]) or os.path.islink(step["gif"]) \
-                        or os.path.getsize(step["gif"]) != step["size"] or digest(step["gif"]) != step["sha256"]:
+                if not self.unchanged(step, digest):
                     result["skipped"] += 1
-                    self.log.warning("skipped (changed since conversion or video missing): %s", step["gif"])
+                    self.log.warning("skipped (changed since conversion or video missing): %s", first)
                     continue
                 if not self._relink(step):
                     result["skipped"] += 1
                     continue
-                if step["kind"] == OriginFinder.CAMPAIGN:
-                    tmp = os.path.join(os.path.dirname(step["gif"]), f".{os.path.basename(step['gif'])}.link")
-                    with contextlib.suppress(FileNotFoundError):
-                        os.remove(tmp)
-                    os.symlink(os.path.basename(step["video"]), tmp)
-                    os.replace(tmp, step["gif"])
-                    result["linked"] += 1
-                else:
-                    os.remove(step["gif"])
-                    result["removed"] += 1
+                for name in step["names"]:
+                    if name["kind"] == OriginFinder.CAMPAIGN:
+                        tmp = os.path.join(os.path.dirname(name["gif"]), f".{os.path.basename(name['gif'])}.link")
+                        with contextlib.suppress(FileNotFoundError):
+                            os.remove(tmp)
+                        os.symlink(os.path.basename(name["video"]), tmp)
+                        os.replace(tmp, name["gif"])
+                        result["linked"] += 1
+                    else:
+                        os.remove(name["gif"])
+                        result["removed"] += 1
                 result["freed"] += step["size"]
                 done(step)
             except OSError as error:
                 result["error"] += 1
-                self.log.error("cannot remove %s: %s", step["gif"], error)
+                self.log.error("cannot remove %s: %s", first, error)
         return result
+
+    @staticmethod
+    def unchanged(step: Step, digest: Callable[[str], str]) -> bool:
+        """Check that a GIF file is still the one that was converted.
+
+        Every name must still be a regular file of the same data, every
+        ``.mp4`` name a name of the same video, and the data must have the
+        recorded size and SHA-256.
+
+        Args:
+            step: Step.
+            digest: Function path -> SHA-256.
+
+        Returns:
+            True if the step may run.
+        """
+        try:
+            first = os.lstat(step["names"][0]["gif"])
+            video = os.stat(step["names"][0]["video"])
+            for name in step["names"]:
+                info = os.lstat(name["gif"])
+                if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) != (first.st_dev, first.st_ino):
+                    return False
+                if (os.stat(name["video"]).st_dev, os.stat(name["video"]).st_ino) != (video.st_dev, video.st_ino):
+                    return False
+        except FileNotFoundError:
+            return False
+        return first.st_size == step["size"] and digest(step["names"][0]["gif"]) == step["sha256"]
