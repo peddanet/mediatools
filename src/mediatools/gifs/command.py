@@ -16,6 +16,7 @@ from mediatools.core.datadir import DataDir
 from mediatools.core.prompt import Prompt
 from mediatools.core.runcontrol import RunControl
 from mediatools.core.runlog import RunLog
+from mediatools.core.sleepinhibitor import SleepInhibitor
 from mediatools.core.walker import TreeWalker
 from mediatools.gifs.committer import GifCommitter, Step
 from mediatools.gifs.converter import GifConverter
@@ -70,6 +71,9 @@ class GifCommand:
     and there are hardly any GIFs); in folders of a downloader with
     ``campaign`` tables the GIF becomes a symbolic link to the video, so the
     downloader still finds ``x.gif``; everywhere else the GIF is deleted.
+
+    ``--convert`` and ``--commit`` keep the computer from sleeping while
+    they run (:class:`SleepInhibitor`, as ``shrink`` does).
 
     A GIF that shows up again after ``--commit`` with the recorded SHA-256
     (a downloader fetched it again) is not converted twice: it is marked
@@ -143,12 +147,17 @@ class GifCommand:
         log.info("GIFs below %s - %s", root, mode)
         items = self.scan(root, int(args.min_size * 1e6), log)
         self.report(items, log)
-        if args.convert:
-            return self.convert(items, args.jobs, log)
-        if args.commit:
+        if not (args.convert or args.commit):
+            log.info("nothing was changed; next steps: --convert, check some videos, then --commit")
+            return 0
+        inhibitor = SleepInhibitor("mediatools gif", log)
+        inhibitor.start()
+        try:
+            if args.convert:
+                return self.convert(items, args.jobs, log)
             return self.commit(root, items, log, Prompt(assume_yes=args.yes))
-        log.info("nothing was changed; next steps: --convert, check some videos, then --commit")
-        return 0
+        finally:
+            inhibitor.stop()
 
     def records(self, folder: str) -> GifRecords:
         """Records of one folder.

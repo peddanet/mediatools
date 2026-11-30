@@ -15,6 +15,44 @@ from mediatools.gifs import GifCommitter, GifConverter, GifRecords, OriginFinder
 from mediatools.shrink.database import ShrinkDatabase as Database
 
 LOG = logging.getLogger("test")
+LOCKS: list[str] = []
+
+
+class FakeInhibitor:
+    """Stand-in for SleepInhibitor: tests never take a real sleep lock."""
+
+    def __init__(self, why: str, _log: logging.Logger) -> None:
+        """Remember the reason.
+
+        Args:
+            why: Reason of the lock.
+            _log: Logger (unused).
+        """
+        self.why = why
+
+    def start(self) -> bool:
+        """Record the start.
+
+        Returns:
+            True.
+        """
+        LOCKS.append(f"start {self.why}")
+        return True
+
+    def stop(self) -> None:
+        """Record the end."""
+        LOCKS.append(f"stop {self.why}")
+
+
+@pytest.fixture(autouse=True)
+def no_sleep_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace the sleep lock of the gif command.
+
+    Args:
+        monkeypatch: Attribute patching (fixture).
+    """
+    LOCKS.clear()
+    monkeypatch.setattr("mediatools.gifs.command.SleepInhibitor", FakeInhibitor)
 
 
 def _svt() -> bool:
@@ -231,7 +269,9 @@ def test_report_convert_commit(tmp_path: Path, capsys: pytest.CaptureFixture) ->
     assert "other folders (GIF is deleted after --commit): 3 GIF file(s)" in out
     assert "1 further name(s) are hard links" in out
     assert "to convert: 4 GIF file(s)" in out and "nothing was changed" in out
+    assert not LOCKS                                                      # a report keeps no lock
     assert main(["gif", *args, "--convert", "--jobs", "2"]) == 1          # small.gif fails
+    assert LOCKS == ["start mediatools gif", "stop mediatools gif"]     # released after the run
     out = output(capsys)
     assert "converted 2" in out and "transparent 1" in out and "failed 1" in out
     assert (root / "own/p.mp4").exists() and (root / "dl2/unit/posts/l.mp4").exists()
