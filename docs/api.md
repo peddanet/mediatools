@@ -9240,6 +9240,30 @@ Returns:
     The finished process (output captured as text).
 ~~~
 
+**`_run_progress`**
+
+~~~text
+_run_progress(
+    self,
+    cmd: list[str],
+    total: int,
+    report: Progress,
+) -> subprocess.CompletedProcess
+
+Run ffmpeg with ``-progress pipe:1`` and report the share of frames written.
+
+Args:
+    cmd: Argument list; ffmpeg writes ``frame=N`` lines to stdout.
+    total: Frames expected (packets of the GIF); 0 reports nothing.
+    report: Called with the encoded share (0..1) of the frames.
+
+Returns:
+    The finished process (stderr as text, stdout empty).
+
+Raises:
+    subprocess.TimeoutExpired: If ffmpeg runs longer than :attr:`timeout`.
+~~~
+
 **`stopped`**
 
 ~~~text
@@ -9335,13 +9359,17 @@ Returns:
 **`_encode`**
 
 ~~~text
-_encode(self, gif: str, tmp: str) -> str
+_encode(self, gif: str, tmp: str, report: Progress) -> str
 
 Encode to ``tmp`` and check the result.
+
+Progress: the encode covers 5-80 % (frames written of the GIF's
+packets), the frame count of the GIF 90 %, that of the video 100 %.
 
 Args:
     gif: Source GIF.
     tmp: Temporary video path.
+    report: Called with the done share (0..1) of the whole conversion.
 
 Returns:
     "" if the video passed every check, else the reason.
@@ -9350,7 +9378,12 @@ Returns:
 **`convert`**
 
 ~~~text
-convert(self, gif: str, target: str) -> tuple[bool, str]
+convert(
+    self,
+    gif: str,
+    target: str,
+    on_progress: Progress | None = None,
+) -> tuple[bool, str]
 
 Encode a GIF and keep the video only if it passes every check.
 
@@ -9360,6 +9393,8 @@ renamed only after the checks.
 Args:
     gif: Source GIF.
     target: Path of the video (``x.mp4``).
+    on_progress: Called with the done share (0..1) while the GIF is
+        checked, encoded and its video checked; None reports nothing.
 
 Returns:
     ``(True, "")`` or ``(False, reason)``; the reason starts with
@@ -9622,7 +9657,8 @@ Convert one GIF.
 Args:
     src: The GIF.
     dst: The video to write (``x.mp4``).
-    on_progress: Called with 1.0 when done (GIF encodes are short).
+    on_progress: Called with the done share (0..1) of the GIF: checks,
+        encode (frames written) and the checks of the video.
 
 Returns:
     True if the video passed every check.

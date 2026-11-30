@@ -129,7 +129,8 @@ class Cli:
         cmd.add_argument("--list", action="store_true",
                          help="only show the releases and patch archives")
         cmd.add_argument("-y", "--yes", action="store_true",
-                         help="no questions (every patch archive is applied)")
+                         help="no questions (every patch archive is applied); "
+                              "[update] yes = yes in the configuration does the same")
         cmd.add_argument("--downloads", help="folder with the patch archives (default ~/Downloads)")
         cmd.add_argument("--repo", help="git clone (default ~/Projects/mediatools)")
 
@@ -628,7 +629,7 @@ class Cli:
             Exit code of the bundled release script.
         """
         forwarded = ["--list"] if args.list else []
-        forwarded += ["-y"] if args.yes else []
+        forwarded += ["-y"] if args.yes or Config().get("update", "yes").lower() in ("yes", "true") else []
         forwarded += ["--downloads", args.downloads] if args.downloads else []
         forwarded += ["--repo", args.repo] if args.repo else []
         code = ReleaseUpdater(forwarded).run()

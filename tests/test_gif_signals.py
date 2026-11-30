@@ -25,7 +25,7 @@ class FakeConverter:
         """Remember the abort."""
         self.aborted = True
 
-    def convert(self, _gif: str, target: str) -> tuple[bool, str]:
+    def convert(self, _gif: str, target: str, _on_progress: object = None) -> tuple[bool, str]:
         """Act as the script says.
 
         Args:

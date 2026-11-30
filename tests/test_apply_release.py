@@ -20,6 +20,7 @@ from conftest import CHILD_TIMEOUT
 
 from test_release_tools import FAKE_GH
 from mediatools.cli import Cli
+from mediatools.core.config import Config
 from mediatools.update import ReleaseUpdater
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -428,3 +429,101 @@ def test_output_library_next_to_the_script_is_the_bundle_copy() -> None:
     """
     bundled = ROOT / "tools" / "output.sh"
     assert (SCRIPT.parent / "output.sh").read_bytes() == bundled.read_bytes()
+
+
+def leftover(setup: dict[str, Path], name: str, *, other: bool = False) -> None:
+    """Leave ``feature/<name>`` in the clone like a run whose release failed on GitHub.
+
+    Args:
+        setup: Paths from the fixture.
+        name: Feature name of the archive.
+        other: True for a branch with other changes than the archive.
+    """
+    repo = setup["repo"]
+    git("switch", "-q", "-c", f"feature/{name}", "develop", cwd=repo)
+    if other:
+        (repo / "other.txt").write_text("other\n")
+        git("add", "-A", cwd=repo)
+        git("commit", "-qm", "other work", cwd=repo)
+    else:
+        patches = sorted((setup["home"].parent / f"archive-{name}" / f"mediatools-feature-{name}")
+                         .glob("*.patch"))
+        git("am", "-q", *map(str, patches), cwd=repo)
+
+
+def test_left_over_branch_of_the_archive_is_deleted(setup: dict[str, Path]) -> None:
+    """A branch with the result tree of the archive goes; -y without a question (1.24.0).
+
+    Args:
+        setup: Paths from the fixture.
+    """
+    path = archive(setup, "x", "minor")
+    leftover(setup, "x")
+    out = run(setup, "-y").stdout
+    assert "left over from an earlier run of this archive" in out
+    assert "deleted left-over branch feature/x" in out and "applied: feature/x" in out
+    assert "refs/tags/v1.3.0" in remote_tags(setup) and not path.exists()
+
+
+def test_left_over_branch_question(setup: dict[str, Path]) -> None:
+    """Without -y the deletion is asked; 'n' stops and keeps branch and archive.
+
+    Args:
+        setup: Paths from the fixture.
+    """
+    path = archive(setup, "x", "minor")
+    leftover(setup, "x")
+    result = run(setup, stdin="y\nn\n", check=False)
+    assert "left over from an earlier run of this archive" in result.stdout
+    assert result.returncode != 0 and "✘ STOP  branch feature/x exists already" in result.stdout
+    assert path.exists() and "feature/x" in git("branch", "--list", "feature/*", cwd=setup["repo"])
+    out = run(setup, stdin="y\ny\n").stdout
+    assert "deleted left-over branch feature/x" in out and "refs/tags/v1.3.0" in remote_tags(setup)
+
+
+def test_branch_with_other_changes_still_stops(setup: dict[str, Path]) -> None:
+    """A branch of the same name with other changes is never deleted.
+
+    Args:
+        setup: Paths from the fixture.
+    """
+    path = archive(setup, "x", "minor")
+    leftover(setup, "x", other=True)
+    result = run(setup, "-y", check=False)
+    assert result.returncode != 0
+    assert "✘ STOP  branch feature/x exists already with other changes" in result.stdout
+    assert path.exists() and "feature/x" in git("branch", "--list", "feature/*", cwd=setup["repo"])
+
+
+def test_update_yes_from_the_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``[update] yes = yes`` answers like ``--yes``; empty asks as before (1.24.0).
+
+    Args:
+        monkeypatch: Patch helper (fixture).
+    """
+    seen: list[list[str]] = []
+
+    class FakeUpdater:  # pylint: disable=too-few-public-methods
+        """Records the forwarded options instead of running the script."""
+
+        def __init__(self, forwarded: list[str]) -> None:
+            seen.append(forwarded)
+
+        @staticmethod
+        def run() -> int:
+            """Pretend a failure, so no menu entry is repaired.
+
+            Returns:
+                1.
+            """
+            return 1
+
+    monkeypatch.setattr("mediatools.cli.ReleaseUpdater", FakeUpdater)
+    config = Config()
+    Path(config.path).parent.mkdir(parents=True, exist_ok=True)
+    Path(config.path).write_text("[update]\nyes =\n", encoding="utf-8")
+    Cli().main(["update"])
+    Path(config.path).write_text("[update]\nyes = yes\n", encoding="utf-8")
+    Cli().main(["update"])
+    Cli().main(["update", "--list"])
+    assert seen == [[], ["-y"], ["--list", "-y"]]

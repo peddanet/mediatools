@@ -5,6 +5,22 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Added
+- `mediatools update` deletes a branch `feature/<name>` left over from an
+  earlier run of the same archive (release failed, e.g. on a GitHub check)
+  before it applies the archive again: only if the branch holds exactly the
+  result tree of the archive; asked once without `--yes`. A branch with
+  other changes still stops the run.
+- Setting `[update] yes`: `yes` makes `mediatools update` answer its
+  questions like `--yes`.
+
+### Changed
+- `shrink --media gif` reports the progress of each GIF: 5 % after the
+  checks of the GIF, up to 80 % while ffmpeg writes the frames, 90 % and
+  100 % after the frame counts of GIF and video. Until now the file lines
+  stayed at 0 % until the GIF was done. SVT-AV1 holds frames back before it
+  writes the first, so the share may stay at 5 % for a while and then jump.
+
 ## [1.23.1] - 2026-11-30
 
 ### Fixed

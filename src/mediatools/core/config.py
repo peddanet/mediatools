@@ -108,6 +108,11 @@ theme = auto
 # yes: put back the application menu entry if it is missing (set by
 # "mediatools gui --install-desktop").
 desktop_entry =
+
+[update]
+# yes: "mediatools update" applies the patch archives without asking, the
+# same as "mediatools update --yes" (its guards still stop on a mismatch).
+yes =
 """
 
     def __init__(self, datadir: DataDir | None = None):
