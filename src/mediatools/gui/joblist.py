@@ -130,10 +130,14 @@ class JobList:
             settings: ``crf``, ``preset``, ``jobs``, ``threads``.
 
         Returns:
-            E.g. ``crf 28, faster, 2 jobs x 11 threads``.
+            E.g. ``crf 28, faster, 2 jobs x 11 threads``; for a GIF run the
+            codec label, e.g. ``AV1 4:2:0 CRF 30, 6 jobs``.
         """
-        text = f"crf {settings.get('crf') or 28}"
-        if settings.get("preset") not in (None, "", "medium"):
+        if settings.get("media") == "gif":
+            text = str(settings.get("codec") or "GIF to AV1")
+        else:
+            text = f"crf {settings.get('crf') or 28}"
+        if settings.get("preset") not in (None, "", "medium") and settings.get("media") != "gif":
             text += f", {settings['preset']}"
         if settings.get("jobs") not in (None, 1):
             text += f", {settings['jobs']} jobs"
@@ -170,7 +174,8 @@ class JobList:
         spec = entry.spec
         newer = spec.as_dict()["newer_than"]
         jobs = entry.settings.get("jobs")
-        return {"path": spec.root, "crf": str(entry.settings.get("crf") or 28),
+        return {"path": spec.root, "media": str(entry.settings.get("media") or "video"),
+                "crf": str(entry.settings.get("crf") or 28),
                 "preset": str(entry.settings.get("preset") or ""),
                 "order": str(entry.settings.get("order") or "largest"),
                 "jobs": "" if jobs in (None, 1) else str(jobs),

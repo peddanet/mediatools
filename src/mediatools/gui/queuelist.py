@@ -127,7 +127,7 @@ class QueueList:
         spec = JobSpec(os.path.abspath(found.path or ""), MediaTypes.parse_extensions(found.ext),
                        found.min_seconds or 0.0, found.min_size or 0, found.newer_than)
         settings = {"crf": found.crf, "preset": found.preset, "jobs": found.jobs,
-                    "threads": found.threads}
+                    "threads": found.threads, "media": getattr(found, "media", "video")}
         return spec, settings
 
     @staticmethod
