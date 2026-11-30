@@ -20,6 +20,9 @@ classDiagram
   class DatabaseCommand { +rename(args) +check(args) }
   class DuplicatesCommand { +run(args) }
   class DuplicateFinder { +scan() +exact(e) +likely(e,x) }
+  class GifCommand { +run(args) }
+  class GifConverter { +convert(gif,mp4) }
+  class GifCommitter { +apply(steps) }
   class Triage { +run() +review(batch) }
   class CandidateFinder { +__iter__() }
   class PlayerSession { +open(paths) +classify() +close_all() }
@@ -94,6 +97,9 @@ classDiagram
   Cli --> DatabaseCommand
   Cli --> DuplicatesCommand
   DuplicatesCommand --> DuplicateFinder
+  Cli --> GifCommand
+  GifCommand --> GifConverter
+  GifCommand --> GifCommitter
   DatabaseCommand --> DatabaseRenamer
   DatabaseCommand --> ShrinkDatabase
   Cli --> Snapshotter

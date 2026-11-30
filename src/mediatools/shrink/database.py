@@ -52,6 +52,9 @@ class ShrinkDatabase:
                                status text, reason text, at text)
         CREATE TABLE meta (key text NOT NULL PRIMARY KEY, value text)
 
+    ``mediatools gif`` adds a table ``gifs`` (see ``GifRecords``); a
+    rebuild keeps it.
+
     Attributes:
         name: File name of the database.
         path: Absolute path of the database file.
@@ -470,6 +473,13 @@ class ShrinkDatabase:
             failures = [row for row in conn.execute(
                 "SELECT name, size, status, reason, at FROM failures").fetchall()
                 if row[0] not in foreign_failures]
+        gifs: list[tuple] = []
+        gifs_schema = ""
+        with contextlib.suppress(sqlite3.OperationalError), self._connect() as conn:
+            found = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'gifs'").fetchone()
+            if found:
+                gifs_schema = found[0]
+                gifs = conn.execute("SELECT * FROM gifs").fetchall()
         tmp = f"{self.path}.own-{os.getpid()}"
         with contextlib.suppress(FileNotFoundError):
             os.remove(tmp)
@@ -484,6 +494,11 @@ class ShrinkDatabase:
                 conn.executemany("INSERT OR REPLACE INTO failures (name, size, status, reason, at) "
                                  "VALUES (?, ?, ?, ?, ?)", failures)
                 conn.execute("INSERT INTO meta (key, value) VALUES ('directory', ?)", (self.directory,))
+                if gifs_schema:
+                    conn.execute(gifs_schema)
+                    if gifs:
+                        marks = ", ".join("?" * len(gifs[0]))
+                        conn.executemany(f"INSERT INTO gifs VALUES ({marks})", gifs)  # nosec B608 - only ? marks
         finally:
             conn.close()
         with open(tmp, "rb") as handle:
