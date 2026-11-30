@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-11-30
+
 ### Added
 - GUI: *Jobs > Review GIF results...* lists the converted GIFs that wait
   for accept, per folder, with the sizes of GIF and video and what accept
