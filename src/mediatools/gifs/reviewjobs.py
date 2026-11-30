@@ -36,12 +36,12 @@ class JobResults:
     @property
     def waiting(self) -> int:
         """Number of waiting GIFs."""
-        return sum(len(folder.files) for folder in self.folders)
+        return sum(len(folder.waiting) for folder in self.folders)
 
     @property
     def reviewable(self) -> bool:
-        """True if the job has results to review."""
-        return not self.note and self.waiting > 0
+        """True if the job has results to review (waiting or incompletely rejected GIFs)."""
+        return not self.note and any(folder.files for folder in self.folders)
 
 
 class ReviewJobs:
@@ -143,4 +143,4 @@ class ReviewJobs:
         Returns:
             Number of distinct waiting GIFs.
         """
-        return len({file.gif for item in items for folder in item.folders for file in folder.files})
+        return len({file.gif for item in items for folder in item.folders for file in folder.waiting})

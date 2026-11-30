@@ -69,6 +69,9 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         order: Column the folders are sorted by, and whether descending.
     """
 
+    REJECTED = "rejected - finish with Reject"
+    """Text in *at accept* of a GIF whose data is rejected under another name."""
+
     def __init__(self, master: tk.Misc, hooks: ReviewHooks | None = None,
                  console: ConsoleView | None = None):
         """Build the window content (the jobs are not read yet).
@@ -313,19 +316,23 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
             if shown == ".":
                 shown = f"{os.path.basename(folder.path) or folder.path}  (job folder)"
             self.tree.insert("", "end", iid="d:" + folder.path, text=shown,
-                             values=(len(folder.files), self.size(folder.size),
+                             values=(len(folder.waiting), self.size(folder.size),
                                      self.size(folder.video_size), folder.action))
             for item in folder.files:
                 self.tree.insert("d:" + folder.path, "end", iid="f:" + item.gif,
                                  text=os.path.basename(item.gif),
-                                 values=("", self.size(item.size), self.size(item.video_size), ""))
-        count = sum(len(folder.files) for folder in folders)
+                                 values=("", self.size(item.size), self.size(item.video_size),
+                                         self.REJECTED if item.rejected else ""))
+        count = sum(len(folder.waiting) for folder in folders)
+        unfinished = sum(len(folder.files) - len(folder.waiting) for folder in folders)
         if job is not None:
             self.message.set(f"{count} GIF(s) in {len(folders)} folder(s) · "
                              f"{self.size(sum(f.size for f in folders))} -> "
                              f"{self.size(sum(f.video_size for f in folders))}"
                              + (f" · {left_alone} more in downloader folders that accept leaves alone"
-                                if left_alone else ""))
+                                if left_alone else "")
+                             + (f" · {unfinished} rejected only in part - select them and press Reject"
+                                if unfinished else ""))
         return count
 
     def sorted(self, folders: list[ReviewFolder]) -> list[ReviewFolder]:
@@ -469,10 +476,11 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         if not files:
             self.message.set("select the GIFs to reject (file rows)")
             return False
-        args = ["shrink", "--media", "gif"]
+        job = self.job()
+        args = ["shrink", *([job.entry.spec.root] if job else []), "--media", "gif"]
         for gif in files:
             args += ["--reject", gif]
-        return self.console.run(args, f"mediatools shrink --media gif --reject ({len(files)} GIF(s))")
+        return self.console.run(args, f"mediatools shrink <job folder> --media gif --reject ({len(files)} GIF(s))")
 
     def accept_folder(self) -> bool:
         """Run ``shrink FOLDER --media gif --accept`` (job's ``--min-size``) for the selected folder.

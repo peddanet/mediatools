@@ -171,7 +171,7 @@ def test_panel_jobs_and_results(root: tk.Tk, tmp_path: Path) -> None:
     assert panel.reject() and panel.accept_folder() and panel.accept_job()
     panel.tree.selection_set("f:" + str(first))
     assert panel.accept_folder() and panel.message.get().startswith("this is the job folder")
-    assert console.runs == [["shrink", "--media", "gif", "--reject", str(second)],
+    assert console.runs == [["shrink", str(big), "--media", "gif", "--reject", str(second)],
                             ["shrink", str(big / "sub"), "--media", "gif", "--accept", "--min-size", "1K"],
                             ["shrink", str(big), "--media", "gif", "--accept", "--min-size", "1K"],
                             ["shrink", str(big), "--media", "gif", "--accept", "--min-size", "1K"]]

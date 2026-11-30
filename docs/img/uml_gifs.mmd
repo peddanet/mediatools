@@ -99,6 +99,7 @@ classDiagram
     +log
     +init(command, log)
     +items(root, paths)
+    +outside(root, paths)
     +video_ok(path, size)
     +reject(root, paths, prompt)
   }
@@ -128,12 +129,15 @@ classDiagram
     +video
     +size
     +video_size
-    +init(gif, video, size, video_size)
+    +key
+    +rejected
+    +init(gif, video, size, video_size, key, rejected)
   }
   class ReviewFolder {
     +path
     +action
     +files
+    +waiting()
     +size()
     +video_size()
     +init(path, action, files)
@@ -147,6 +151,7 @@ classDiagram
     +HEARTBEAT
     +init(root, db_name, min_size)
     +load(heartbeat)
+    +keys(folder, rows)
     +waiting(folder, row, seen)
   }
   class GifEncoder {
@@ -197,6 +202,7 @@ classDiagram
   ReviewJobs ..> JobResults
   ReviewJobs ..> ReviewList
   ReviewFolder ..> ReviewFile
+  ReviewList ..> GifCommand
   ReviewList ..> GifRecords
   ReviewList ..> OriginFinder
   ReviewList ..> ReviewFile
