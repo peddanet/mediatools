@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-11-30
+
 ### Added
 - GUI: *Maintenance > Settings...* (Ctrl+,) edits `mediatools.ini` in
   sections (Collection, Shrink: videos, Shrink: GIFs, Broken and backup,
