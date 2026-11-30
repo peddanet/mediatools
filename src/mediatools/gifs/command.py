@@ -48,8 +48,9 @@ class Item(TypedDict):
         size: Size in bytes (counted once).
         kind: ``medias`` if any name lies in such a folder, else ``campaign``
             if any does, else ``plain``.
-        row: The row that decides the status: a ``converted`` or
-            ``committed`` row of any name, else the row of the first name.
+        row: The row that decides the status: a ``rejected`` row of any
+            name, else a ``converted`` or ``committed`` one, else the row of
+            the first name.
         names: Every name of the file below the root (``_flat`` excluded).
     """
 
@@ -76,6 +77,11 @@ class GifCommand:
 
     ``--convert`` and ``--commit`` keep the computer from sleeping while
     they run (:class:`SleepInhibitor`, as ``shrink`` does).
+
+    ``--commit PATH`` with a folder inside the collection still looks for
+    further names of the GIFs' data (hard links, e.g. in ``_flat``) in the
+    whole collection (:meth:`search_root`, since 1.28.0); before, only below
+    PATH, so such a name stayed a GIF and the data was not freed.
 
     A GIF that shows up again after ``--commit`` with the recorded SHA-256
     (a downloader fetched it again) is not converted twice: it is marked
@@ -163,9 +169,24 @@ class GifCommand:
         try:
             if args.convert:
                 return self.convert(items, args.jobs, log, args.retry_failed)
-            return self.commit(root, items, log, Prompt(assume_yes=args.yes))
+            return self.commit(self.search_root(root), items, log, Prompt(assume_yes=args.yes))
         finally:
             inhibitor.stop()
+
+    def search_root(self, root: str) -> str:
+        """Return the tree searched for further names of the GIFs' data.
+
+        Args:
+            root: Folder of the run.
+
+        Returns:
+            The collection folder (``[collection] root``) if ``root`` lies
+            inside it, else ``root``.
+        """
+        collection = self.config.path_value("collection", "root")
+        if collection and os.path.commonpath([collection, os.path.abspath(root)]) == collection:
+            return collection
+        return root
 
     def records(self, folder: str) -> GifRecords:
         """Records of one folder.
@@ -238,8 +259,10 @@ class GifCommand:
             kinds = {name["kind"] for name in item["names"]}
             item["kind"] = next((k for k in (OriginFinder.MEDIAS, OriginFinder.CAMPAIGN) if k in kinds),
                                 OriginFinder.PLAIN)
-            decided = [n["row"] for n in item["names"] if n["row"] and n["row"]["status"] in
-                       ("converted", "committed")]
+            rows = [n["row"] for n in item["names"] if n["row"]]
+            # a rejected name wins: the data must not go with a converted name of it
+            decided = ([r for r in rows if r["status"] == "rejected"]
+                       or [r for r in rows if r["status"] in ("converted", "committed")])
             item["row"] = decided[0] if decided else item["names"][0]["row"]
         items.sort(key=lambda item: -item["size"])
         return items

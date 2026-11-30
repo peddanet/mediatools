@@ -113,6 +113,13 @@ desktop_entry =
 # yes: "mediatools update" applies the patch archives without asking, the
 # same as "mediatools update --yes" (its guards still stop on a mismatch).
 yes =
+
+[review]
+# Programs of the review window (GUI: Jobs > Review GIF results...). The
+# file path is added at the end. xdg-open = the desktop's default program;
+# not every image viewer plays animated GIFs.
+gif_viewer = xdg-open
+video_player = vlc
 """
 
     def __init__(self, datadir: DataDir | None = None):

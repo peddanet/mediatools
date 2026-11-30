@@ -8,9 +8,12 @@ from collections import Counter
 from collections.abc import Callable
 
 from mediatools.core.config import Config
+from mediatools.core.prompt import Prompt
+from mediatools.core.runlog import RunLog
 from mediatools.gifs.command import GifCommand, Item
 from mediatools.gifs.converter import GifConverter
 from mediatools.gifs.records import GifRecords
+from mediatools.gifs.rejecter import GifRejecter
 from mediatools.shrink.database import ShrinkDatabase
 from mediatools.shrink.fileresult import FileResult
 from mediatools.shrink.options import ShrinkOptions
@@ -270,6 +273,9 @@ class GifShrinker(Shrinker):
         cmd.add_argument("--accept", action="store_true",
                          help="with --media gif: remove the converted GIFs (folders of a downloader with "
                               "campaign tables keep x.gif as a link to x.mp4); asks first unless --yes")
+        cmd.add_argument("--reject", action="append", metavar="GIF",
+                         help="with --media gif: keep this converted GIF and delete its video; it is not "
+                              "converted again (repeatable); asks first unless --yes")
 
     @staticmethod
     def jobs(args: argparse.Namespace, config: Config) -> int:
@@ -309,6 +315,26 @@ class GifShrinker(Shrinker):
                              args.retry_failed, min_size, None, cls.jobs(args, config))
         shrinker = cls(root, logger, opts, GifCommand(directory, config), min_size)
         return shrinker, "write x.mp4 next to the GIFs (the GIFs stay until --accept)"
+
+    @staticmethod
+    def reject(directory: Callable[[str], str], root: str, args: argparse.Namespace) -> int:
+        """Run the reject step of the review: delete the videos of some GIFs.
+
+        Args:
+            directory: Validates a directory argument.
+            root: Collection folder.
+            args: Parsed ``shrink`` arguments (``reject``: the GIFs).
+
+        Returns:
+            Exit code of :meth:`GifRejecter.reject`, or 2 with wrong options.
+        """
+        if args.media != "gif" or args.accept:
+            print("--reject works with --media gif and not together with --accept")
+            return 2
+        log = RunLog("gif").logger
+        command = GifCommand(directory)
+        return GifRejecter(command, log).reject(command.search_root(root), args.reject,
+                                                Prompt(assume_yes=args.yes))
 
     @staticmethod
     def accept(directory: Callable[[str], str], root: str, args: argparse.Namespace) -> int:

@@ -362,6 +362,8 @@ mediatools config               # print the effective values incl. defaults
 | `[snapshot] exclude` | `newShrinkedFiles/` | rsync exclude patterns |
 | `[snapshot] max_deletions` | 500 | abort threshold of a run |
 | `[update] yes` | empty | `yes`: `mediatools update` asks nothing, the same as `--yes` |
+| `[review] gif_viewer` | `xdg-open` | program of *Play GIF* in the review window; the path is added at the end (since 1.28.0) |
+| `[review] video_player` | `vlc` | program of *Play video* in the review window (since 1.28.0) |
 
 A missing or invalid value stops the command with a message that names the
 key and the expected format.
@@ -534,6 +536,8 @@ mediatools shrink ~/Pictures/collection --min-size 300M --newer-than 2026-11-01
 mediatools shrink ~/Pictures/collection --jobs 2              # two encodes at the same time
 mediatools shrink ~/Pictures --media gif                       # animated GIFs -> x.mp4 next to them (see gif)
 mediatools shrink ~/Pictures --media gif --accept              # after review: remove the converted GIFs
+mediatools shrink ~/Pictures/unit --media gif --accept         # only the GIFs of one folder tree
+mediatools shrink --media gif --reject ~/Pictures/unit/x.gif   # keep this GIF, delete its video
 mediatools shrink                                             # terminal: choose an earlier job
 mediatools attach                                             # (alias: front) watch the background run
 mediatools stop                                               # finish the current file, then end
@@ -555,7 +559,8 @@ mediatools status                                             # running? release
 | `--threads N` | CPUs - 1 | decoder threads and size of the x265 thread pool |
 | `--ext LIST` | `mp4` | extensions to process |
 | `--media` | `video` | `video`: HEVC in place; `gif`: animated GIFs become `x.mp4` next to the GIF (see [gif](#gif)) |
-| `--accept` | off | with `--media gif`: remove the converted GIFs (asks first unless `-y`) |
+| `--accept` | off | with `--media gif`: remove the converted GIFs below the given folder (asks first unless `-y`) |
+| `--reject GIF` | none | with `--media gif`: keep this converted GIF and delete its video; repeatable; asks first unless `-y` (since 1.28.0) |
 | `-y` | off | no confirmation question |
 | `-v` | off | debug logging |
 
@@ -1930,7 +1935,7 @@ decision was made by eye. Every frame keeps its display time
 |---|---|---|
 | report (no option) | counts GIFs per origin and status, estimates the space | nothing |
 | `--convert` | per GIF: transparency check, encode to a hidden temporary name, decode the video completely and compare the frame count, compare the sizes, rename to `x.mp4`, record | `x.mp4`, table `gifs` |
-| review | play some videos (e.g. in VLC) before the next step | - |
+| review | GUI *Jobs > Review GIF results...* (since 1.28.0): play GIF and video, *Reject* what is not good; or play some videos by hand | rejected: `x.mp4` deleted, status `rejected` |
 | `--commit` | check every GIF again (size and SHA-256 as recorded, video present), plan, question, remove | the GIFs, `_flat` names |
 
 A video is kept only if it decodes, has exactly as many frames as the GIF
@@ -1939,7 +1944,8 @@ video has no transparency (status `transparent`). An existing `x.mp4` that
 was not written by this command is never overwritten (status `taken`).
 Results are stored per folder in the table `gifs` of the shrink database
 (`[shrink] db_name`): name, size, SHA-256, video name and size, status
-(`converted`, `committed`, `small`, `transparent`, `larger`, `failed`, `taken`),
+(`converted`, `committed`, `small`, `transparent`, `larger`, `failed`, `taken`,
+`rejected`),
 reason, time. A GIF whose last attempt failed is tried again only when its
 size changed.
 
@@ -1973,6 +1979,43 @@ otherwise removing the GIF would free nothing. If such a `.mp4` name is
 taken by another file, the GIF stays. mediatools cannot restore removed
 GIFs - only a backup can (`mediatools sync` never deletes on the target,
 so the GIFs stay there until they are removed by hand).
+
+**Review (since 1.28.0).** The GUI window *Jobs > Review GIF results...*
+lists every GIF that waits for accept (status `converted`), grouped by
+folder, with the sizes of GIF and video and what accept does there
+(`delete` or `link`). The button *Review N GIFs...* next to *New job...*
+appears while GIFs wait. The list is read from the folder databases in the
+background; nothing is changed by reading it.
+
+| Button | What it does |
+|---|---|
+| *Play GIF*, *Play video*, *Play both* | open the selected GIFs or their videos with the programs of `[review]` (`gif_viewer`, default `xdg-open`; `video_player`, default `vlc`; *Maintenance > Settings... > Review* lists the programs that declare `image/gif` or `video/mp4`) |
+| *Open folder* | the folder of the selection in the file manager |
+| *Reject* | `shrink --media gif --reject GIF ...` for the selected GIFs |
+| *Accept folder* | `shrink FOLDER --media gif --accept` for the folder of the selection |
+| *Accept all...* | `shrink <collection> --media gif --accept` |
+
+![The review window: waiting GIFs per folder with the sizes of GIF and video and what accept does there; Play GIF, Play video, Play both, Open folder, Reload; Reject, Accept folder, Accept all...; output pane of the commands](img/gui_review.png){width=100%}
+
+The three commands run in the output pane of the window: they show their
+plan and ask before anything is deleted, refuse while a shrink job runs,
+and the list is read again afterwards. Not every image viewer plays
+animated GIFs; choose one that does.
+
+**Reject.** `--reject` keeps the GIF and deletes its video - for every name
+of the data (hard links in the whole collection). The rows become
+`rejected` with the reason `rejected in the review`; `--accept` leaves such
+a GIF alone, and a later `shrink --media gif` does not convert it again
+while it is unchanged (a GIF of another size is a new GIF). A `.mp4` that
+is not the recorded video (another size, not a regular file) is not
+deleted; the GIF then stays `converted` and the command ends with exit
+code 1. A path that is not a waiting GIF is reported, exit code 1.
+
+**Accept below a folder.** `--accept` (and `gif --commit`) with a folder
+inside the collection removes only the GIFs below that folder, but looks
+for further names of their data (hard links, e.g. in `_flat`) in the whole
+collection, so those get their `.mp4` name as well (since 1.28.0; before,
+such a name outside the folder stayed a GIF and the space was not freed).
 
 **Downloaded again.** If a downloader fetches a removed GIF again, the next
 run finds a file with the recorded SHA-256 next to its video. It is not
@@ -2214,7 +2257,7 @@ the same.
 |---|---|
 | main window | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. A run started in a terminal is shown as well |
 | *New job...*, menu *Jobs* > *Shrink videos...* (Ctrl+N), *Shrink GIFs...* | the job dialog: all jobs so far and the shrink form, `--media` set to videos or GIFs; *Add*/*Change* of the queue open it as well |
-| menu *Jobs* | triage, broken, flatten, sync, duplicates, gif, snapshot - each a form in a window of its own |
+| menu *Jobs* | *Review GIF results...* (see [gif](#gif); also the button *Review N GIFs...* next to *New job...* while GIFs wait, since 1.28.0); triage, broken, flatten, sync, duplicates, gif, snapshot - each a form in a window of its own |
 | menu *Reports* | progress, estimate (forms), savings (freed space per session or per day, newest first, and the total) |
 | menu *Maintenance* | *Settings...* (Ctrl+,; see below), *Check databases...* (db-check), *Rename databases...* (rename-db), *Log and report files...* (`logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten), *Update...*, *Add to application menu*, *Remove from application menu* (both in the menu *mediatools* before 1.27.0) |
 
@@ -2238,6 +2281,7 @@ left names the sections, the right side shows a field per key of
 | Flatten | `[flatten] abbreviations` |
 | Snapshot | `[snapshot] source`, `disk`, `root`, `retain_alpha` ... `retain_delta`, `exclude`, `max_deletions` |
 | Appearance | `[gui] scale`, `theme`, `desktop_entry` |
+| Review | `[review] gif_viewer`, `video_player` (since 1.28.0): a field to type a command or choose `xdg-open` or a program whose menu entry declares `image/gif` or `video/mp4`; the names of those programs are listed below the field |
 | Update | `[update] yes` |
 | Privacy | paths and number of entries of the deny and allow list; *Edit deny list*, *Edit allow list* open them with the desktop's text editor (`xdg-open`; a missing list is created with mode 600) |
 | Folders | what `mediatools where` prints; *Open configuration folder*, *Open logs folder*, *Move old data* (= `where --migrate`, after a question) |
@@ -2425,6 +2469,7 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
+| `test_release_1280.py` | review: list per folder (hard links once, stale rows and `medias` folders left out), reject of every name, a foreign video left alone, accept below a folder with a further name in `_flat`, `--reject` not in the shrink form, programs from `.desktop` entries, opener commands, review window and its button |
 | `test_release_1270.py` | Settings dialog: every template key has one field, checks per kind, only changed keys written with comments kept, unreadable file, flags, privacy lists via `xdg-open`, folders and move of old data; menu *Maintenance* |
 | `test_release_1215.py` | `mediatools status`: advice per version pair, last version line counts, pending reload/stop, missing log, source checkout, exit codes |
 | `test_background.py` | background mode (fork, new session, console file), status file, `mediatools attach` and its Ctrl+C |

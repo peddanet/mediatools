@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import shlex
+import shutil
 from dataclasses import dataclass
 
 from mediatools.core.config import Config
@@ -21,14 +23,17 @@ class SettingField:  # pylint: disable=too-many-instance-attributes
         key: Key inside the section.
         label: Text in front of the input.
         kind: ``text``, ``path``, ``integer``, ``number``, ``choice``,
-            ``flag``, ``abbreviations``, ``relative`` or ``fixed`` (shown
-            but not changed here).
+            ``flag``, ``abbreviations``, ``relative``, ``program`` (a command
+            the file path is added to; since 1.28.0) or ``fixed`` (shown but
+            not changed here).
         hint: Short explanation below the input.
         choices: Allowed values of a ``choice``.
         minimum: Smallest allowed number, or None.
         maximum: Largest allowed number, or None.
         empty: True if the value may be empty (the command then uses its default).
         off: Value written when a ``flag`` is cleared (``""`` or ``no``).
+        mime: File type a ``program`` opens (its choices are the programs
+            that declare it).
     """
 
     section: str
@@ -41,6 +46,7 @@ class SettingField:  # pylint: disable=too-many-instance-attributes
     maximum: float | None = None
     empty: bool = True
     off: str = ""
+    mime: str = ""
 
     @property
     def name(self) -> str:
@@ -64,6 +70,17 @@ class SettingField:  # pylint: disable=too-many-instance-attributes
             return None if self.empty else "must not be empty"
         if self.kind in ("integer", "number"):
             return self._check_number(value)
+        return self._check_text(value)
+
+    def _check_text(self, value: str) -> str | None:
+        """Check a value of the kinds that are not numbers.
+
+        Args:
+            value: Entered text, not empty.
+
+        Returns:
+            An explanation if the value is not allowed, else None.
+        """
         if self.kind == "choice" and value not in self.choices:
             return "one of: " + ", ".join(self.choices)
         if self.kind == "abbreviations":
@@ -73,6 +90,11 @@ class SettingField:  # pylint: disable=too-many-instance-attributes
                 return "expected Name=Abbreviation, comma separated"
         if self.kind == "relative" and (os.path.isabs(value) or ".." in value.split("/")):
             return "must be relative (no leading /, no ..)"
+        if self.kind == "program":
+            try:
+                shlex.split(value)
+            except ValueError:
+                return "unbalanced quotes"
         return None
 
     def _check_number(self, value: str) -> str | None:
@@ -95,7 +117,7 @@ class SettingField:  # pylint: disable=too-many-instance-attributes
         return None
 
     def warning(self, value: str) -> str | None:
-        """Return a note that does not stop saving (a missing folder).
+        """Return a note that does not stop saving (a missing folder or program).
 
         Args:
             value: Entered text.
@@ -105,4 +127,7 @@ class SettingField:  # pylint: disable=too-many-instance-attributes
         """
         if self.kind == "path" and value and not os.path.exists(os.path.expanduser(value)):
             return "does not exist (yet)"
+        if self.kind == "program" and value and self.check(value) is None \
+                and not shutil.which(shlex.split(value)[0]):
+            return "not found on the search path"
         return None

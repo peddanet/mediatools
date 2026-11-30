@@ -8733,6 +8733,11 @@ downloader still finds ``x.gif``; everywhere else the GIF is deleted.
 ``--convert`` and ``--commit`` keep the computer from sleeping while
 they run (:class:`SleepInhibitor`, as ``shrink`` does).
 
+``--commit PATH`` with a folder inside the collection still looks for
+further names of the GIFs' data (hard links, e.g. in ``_flat``) in the
+whole collection (:meth:`search_root`, since 1.28.0); before, only below
+PATH, so such a name stayed a GIF and the data was not freed.
+
 A GIF that shows up again after ``--commit`` with the recorded SHA-256
 (a downloader fetched it again) is not converted twice: it is marked
 ``converted`` again, reported, and goes with the next ``--commit``.
@@ -8787,6 +8792,21 @@ Args:
 
 Returns:
     0 done, 1 if a GIF failed, 2 for wrong options, 3 while a shrink job runs.
+~~~
+
+**`search_root`**
+
+~~~text
+search_root(self, root: str) -> str
+
+Return the tree searched for further names of the GIFs' data.
+
+Args:
+    root: Folder of the run.
+
+Returns:
+    The collection folder (``[collection] root``) if ``root`` lies
+    inside it, else ``root``.
 ~~~
 
 **`records`**
@@ -9051,8 +9071,9 @@ Keys:
     size: Size in bytes (counted once).
     kind: ``medias`` if any name lies in such a folder, else ``campaign``
         if any does, else ``plain``.
-    row: The row that decides the status: a ``converted`` or
-        ``committed`` row of any name, else the row of the first name.
+    row: The row that decides the status: a ``rejected`` row of any
+        name, else a ``converted`` or ``committed`` one, else the row of
+        the first name.
     names: Every name of the file below the root (``_flat`` excluded).
 ~~~
 
@@ -9522,7 +9543,9 @@ touched. Statuses:
 * ``committed`` - the GIF was removed (or replaced by a link to the
   video),
 * ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
-  ``reason`` says why.
+  ``reason`` says why,
+* ``rejected`` - the video was rejected in the review and deleted, the
+  GIF stays and is not converted again while it is unchanged (since 1.28.0).
 
 Schema::
 
@@ -9619,6 +9642,235 @@ Args:
 
 Returns:
     ``x.mp4``.
+~~~
+
+### `GifRejecter` (`mediatools.gifs.rejecter`) {.unnumbered}
+
+~~~text
+Deletes the video of a converted GIF and marks the GIF ``rejected``.
+
+The GIF stays as it is. Every name of its data (hard links, found in
+the whole collection) is handled together: each ``.mp4`` name of the
+video is deleted and each name's row becomes ``rejected``, so neither
+``--accept`` removes the GIF through another name nor a later ``shrink
+--media gif`` converts it again while it is unchanged.
+
+A video is deleted only if it is a regular file with the recorded size;
+anything else is left and reported, and the GIF stays ``converted``.
+
+Attributes:
+    command: Scans the GIFs and reaches the folder records.
+    log: Logger.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, command: GifCommand, log: logging.Logger)
+
+Store the helpers.
+
+Args:
+    command: GIF command (scan, records, configuration).
+    log: Logger.
+~~~
+
+**`items`**
+
+~~~text
+items(self, root: str, paths: list[str]) -> tuple[list[Item], list[str]]
+
+Find the scan items of the given GIFs.
+
+Args:
+    root: Tree to scan (the collection).
+    paths: GIF paths named by the user.
+
+Returns:
+    The items whose decided status is ``converted``, and the paths
+    that are not such a GIF.
+~~~
+
+**`video_ok`**
+
+~~~text
+video_ok(self, path: str, size: int | None) -> bool
+
+Tell whether a ``.mp4`` name may be deleted.
+
+Args:
+    path: The ``.mp4`` name.
+    size: Recorded video size.
+
+Returns:
+    True for a regular file of the recorded size (or a missing one).
+~~~
+
+**`reject`**
+
+~~~text
+reject(self, root: str, paths: list[str], prompt: Prompt) -> int
+
+Reject GIFs: delete their videos, mark them ``rejected``.
+
+Args:
+    root: Collection folder (searched for every name of the GIFs' data).
+    paths: GIFs to reject.
+    prompt: Asks before anything is deleted.
+
+Returns:
+    0 done or declined, 1 if a path was not a converted GIF or a
+    video could not be deleted.
+~~~
+
+### `ReviewFile` (`mediatools.gifs.reviewlist`) {.unnumbered}
+
+~~~text
+One converted GIF and its video.
+
+Attributes:
+    gif: Path of the GIF.
+    video: Path of its video ``x.mp4``.
+    size: GIF size in bytes.
+    video_size: Video size in bytes.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, gif: str, video: str, size: int, video_size: int) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+### `ReviewFolder` (`mediatools.gifs.reviewlist`) {.unnumbered}
+
+~~~text
+The waiting GIFs of one folder.
+
+Attributes:
+    path: The folder.
+    action: What ``--accept`` does there: ``delete`` the GIF, or
+        ``link`` (folders of a downloader with ``campaign`` tables).
+    files: The waiting GIFs, by name.
+~~~
+
+**`size`**
+
+~~~text
+size(self) -> int
+
+Sum of the GIF sizes in bytes.
+~~~
+
+**`video_size`**
+
+~~~text
+video_size(self) -> int
+
+Sum of the video sizes in bytes.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, path: str, action: str, files: list[ReviewFile] = <factory>) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+### `ReviewList` (`mediatools.gifs.reviewlist`) {.unnumbered}
+
+~~~text
+Collects the GIFs with status ``converted`` from the folder databases.
+
+Only the databases are read and the files looked at; nothing is
+changed. A GIF counts once even with several names (hard links), like in
+``--accept``; a GIF whose file or video is gone is left out (``--accept``
+would skip it as well). GIFs in folders of a downloader with a ``medias``
+table are left alone by ``--accept`` and only counted
+(:attr:`left_alone`).
+
+Attributes:
+    root: The collection folder.
+    db_name: File name of the shrink databases.
+    left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
+    HEARTBEAT: Seconds between two calls of the heartbeat.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, root: str, db_name: str)
+
+Bind the list to a collection.
+
+Args:
+    root: The collection folder.
+    db_name: File name of the shrink databases.
+~~~
+
+**`load`**
+
+~~~text
+load(self, heartbeat: Callable[[int], None] | None = None) -> list[ReviewFolder]
+
+Walk the collection and read every folder database.
+
+Args:
+    heartbeat: Called every :attr:`HEARTBEAT` seconds with the number
+        of folders looked at so far, or None.
+
+Returns:
+    Folders with at least one waiting GIF, sorted by path.
+~~~
+
+**`waiting`**
+
+~~~text
+waiting(folder: str, row: dict, seen: set[tuple[int, int]]) -> ReviewFile | None
+
+Check one ``converted`` row against the files.
+
+Args:
+    folder: Its folder.
+    row: The row.
+    seen: Data already counted (device, inode); extended here.
+
+Returns:
+    The waiting GIF, or None if a file is gone or the data was counted.
 ~~~
 
 ### `GifEncoder` (`mediatools.gifs.shrinker`) {.unnumbered}
@@ -9903,6 +10155,22 @@ Args:
 
 Returns:
     The shrinker and the wording of the start question.
+~~~
+
+**`reject`**
+
+~~~text
+reject(directory: Callable[[str], str], root: str, args: argparse.Namespace) -> int
+
+Run the reject step of the review: delete the videos of some GIFs.
+
+Args:
+    directory: Validates a directory argument.
+    root: Collection folder.
+    args: Parsed ``shrink`` arguments (``reject``: the GIFs).
+
+Returns:
+    Exit code of :meth:`GifRejecter.reject`, or 2 with wrong options.
 ~~~
 
 **`accept`**
@@ -14524,6 +14792,10 @@ size (Ctrl++ / Ctrl+- / Ctrl+0) and the colour scheme - the desktop's
 installed release is noticed (checked every :attr:`UPDATE_SECONDS`) and
 a restart offered in a bar above the tabs.
 
+Since 1.28.0: *Jobs > Review GIF results...* and the button *Review N
+GIFs...* next to *New job...* (shown while converted GIFs wait for
+accept) open the review window (:class:`ReviewPanel`).
+
 Since 1.27.0: *Maintenance > Settings...* (Ctrl+,) edits the
 configuration in sections (:class:`SettingsDialog`) and holds the
 privacy lists and the folders of ``where``; the INI text editor
@@ -14580,12 +14852,13 @@ Args:
 **`_monitor_frame`**
 
 ~~~text
-_monitor_frame(self) -> ttk.Frame
+_monitor_frame(self) -> tuple[ttk.Frame, ttk.Frame]
 
 Build the bar with *New job...*, the monitor frame and the version line.
 
 Returns:
-    The frame that takes the shrink monitor.
+    The bar (it gets *Review N GIFs...* later) and the frame that
+    takes the shrink monitor.
 ~~~
 
 **`_build`**
@@ -14606,6 +14879,22 @@ Args:
     store: Remembered form values.
     ask: Confirmation dialog.
     refresh_ms: Refresh interval of the monitor.
+~~~
+
+**`_review`**
+
+~~~text
+_review(self, header: ttk.Frame, refresh_ms: int) -> None
+
+Build the review window and the button *Review N GIFs...* of the bar.
+
+The button is shown only while converted GIFs wait for accept. The
+list is read shortly after the start, each time the window opens,
+after each command of the window and every :attr:`REVIEW_SECONDS`.
+
+Args:
+    header: The bar above the monitor.
+    refresh_ms: Refresh interval of the monitor (0: no automatic reading).
 ~~~
 
 **`_shrink_tab`**
@@ -16820,24 +17109,131 @@ Returns:
     Index of the first line with exactly this text, or "".
 ~~~
 
-### `Opener` (`mediatools.gui.opener`) {.unnumbered}
+### `MimeApps` (`mediatools.gui.mimeapps`) {.unnumbered}
 
 ~~~text
-Hands a path to ``xdg-open`` (file manager, text editor, player).
+Lists the programs whose ``.desktop`` entry names a MIME type.
+
+Desktops find applications in ``applications/`` below
+``$XDG_DATA_HOME`` (default ``~/.local/share``) and every folder of
+``$XDG_DATA_DIRS`` (default ``/usr/local/share:/usr/share``); Flatpak
+adds its export folders there. An entry with the same file name in an
+earlier folder hides the later ones. A program that declares a type
+does not necessarily handle it well (an image viewer may show only the
+first frame of an animated GIF): the list is a choice, not a check.
 
 Attributes:
-    program: The opener program, or None if it is not installed.
+    folders: The ``applications`` folders, in the order of precedence.
 ~~~
 
 **`__init__`**
 
 ~~~text
-__init__(self, program: str | None = None)
+__init__(self, folders: list[str] | None = None)
+
+Find the application folders.
+
+Args:
+    folders: ``applications`` folders to read; the XDG ones if None.
+~~~
+
+**`read_entry`**
+
+~~~text
+read_entry(path: str) -> dict[str, str]
+
+Read the group ``[Desktop Entry]`` of a ``.desktop`` file.
+
+Args:
+    path: The file.
+
+Returns:
+    Keys without locale (``Name``, ``Exec`` ...); empty if unreadable.
+~~~
+
+**`command`**
+
+~~~text
+command(cls, exec_line: str) -> str
+
+Turn an ``Exec`` value into a command that takes the file at its end.
+
+Args:
+    exec_line: Value of ``Exec``.
+
+Returns:
+    The command without field codes, or an empty text if it cannot be split.
+~~~
+
+**`entries`**
+
+~~~text
+entries(self) -> dict[str, dict[str, str]]
+
+Read every application entry once, the first of each file name.
+
+Returns:
+    Entries by file name (desktop file ID).
+~~~
+
+**`programs`**
+
+~~~text
+programs(self, mime: str) -> list[tuple[str, str]]
+
+List the programs that declare a MIME type.
+
+Args:
+    mime: Type, e.g. ``image/gif``.
+
+Returns:
+    ``(name, command)`` pairs sorted by name, one per command; hidden
+    entries and programs whose ``TryExec`` is missing left out.
+~~~
+
+### `Opener` (`mediatools.gui.opener`) {.unnumbered}
+
+~~~text
+Hands a path to ``xdg-open`` or to a chosen program (file manager, viewer, player).
+
+Attributes:
+    program: The program, or None if it is not installed.
+    args: Words between the program and the path (e.g. ``run org.x.App``
+        of ``flatpak run org.x.App``).
+    label: Name of the program for messages.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    program: str | None = None,
+    args: tuple[str, ...] = (),
+    label: str = 'xdg-open',
+)
 
 Find the opener.
 
 Args:
-    program: Opener to use; ``xdg-open`` from the search path if None.
+    program: Program to use; ``xdg-open`` from the search path if None.
+    args: Words put between the program and the path.
+    label: Name of the program for messages.
+~~~
+
+**`from_command`**
+
+~~~text
+from_command(cls, command: str) -> Opener
+
+Build an opener from a command line such as ``flatpak run org.x.App``.
+
+Args:
+    command: Program and its arguments; the path is added at the end.
+        Empty means ``xdg-open``.
+
+Returns:
+    The opener; its :attr:`program` is None if the program is not found.
 ~~~
 
 **`open`**
@@ -17160,6 +17556,273 @@ Returns:
     The process.
 ~~~
 
+### `ReviewHooks` (`mediatools.gui.reviewpanel`) {.unnumbered}
+
+~~~text
+What the review window asks of the main window and the desktop.
+
+Attributes:
+    counted: Called with the number of waiting GIFs after each load.
+    config: Creates a :class:`Config` (read at every load and play).
+    opener: Builds the opener of a command (``[review]`` programs, ``xdg-open``).
+~~~
+
+**`counted`**
+
+~~~text
+counted(_count)
+
+
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    counted: Callable[[int], object] = ReviewHooks.<lambda>,
+    config: Callable[[], Config] = Config,
+    opener: Callable[[str], Opener] = Opener.from_command,
+) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+### `ReviewPanel` (`mediatools.gui.reviewpanel`) {.unnumbered}
+
+~~~text
+Lists the converted GIFs per folder; play, reject and accept them.
+
+The list is read from the folder databases in a thread of its own
+(:class:`ReviewList`), with a heartbeat in the summary line; the window
+stays usable meanwhile. *Play GIF* and *Play video* start the programs
+of ``[review]`` (default ``xdg-open`` and ``vlc``), *Play both* starts
+both, *Open folder* the file manager. *Reject*, *Accept folder* and
+*Accept all...* run the command line in the output pane below
+(``mediatools shrink ... --media gif --reject GIF`` / ``--accept``):
+it shows the plan, asks before anything is deleted, refuses while a
+shrink runs, and the list is read again when it ends.
+
+Attributes:
+    frame: Container of the widgets (place it in the parent).
+    hooks: Callbacks into the main window and the desktop.
+    tree: Folders and their GIFs.
+    summary: Text of the summary line.
+    message: Result of the last button.
+    console: Output pane of the commands.
+    folders: The loaded folders by path.
+    root: Collection folder of the last load, or an empty text.
+    loading: State of a running load (``looked``, ``result``, ``error``), or None.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    master: tk.Misc,
+    hooks: ReviewHooks | None = None,
+    console: ConsoleView | None = None,
+)
+
+Build the window content (the list is not loaded yet).
+
+Args:
+    master: Parent widget.
+    hooks: Callbacks; the defaults if None.
+    console: Output pane for the commands; a new one below the list if None.
+~~~
+
+**`finished`**
+
+~~~text
+finished(self, code: int) -> None
+
+Read the list again after a command of the window.
+
+Args:
+    code: Exit code of the command; the list shows the result either way.
+~~~
+
+**`start_load`**
+
+~~~text
+start_load(self) -> bool
+
+Read the list again in a thread of its own.
+
+Returns:
+    False if a load is already running or no collection folder is set.
+~~~
+
+**`poll_load`**
+
+~~~text
+poll_load(self) -> None
+
+Show the heartbeat of a running load, or its result.
+~~~
+
+**`show`**
+
+~~~text
+show(self, folders: list[ReviewFolder], left_alone: int = 0) -> int
+
+Fill the list.
+
+Args:
+    folders: Folders with waiting GIFs.
+    left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
+
+Returns:
+    Number of waiting GIFs.
+~~~
+
+**`size`**
+
+~~~text
+size(value: int) -> str
+
+Format a size.
+
+Args:
+    value: Bytes.
+
+Returns:
+    MB below one GB, else GB.
+~~~
+
+**`selected_files`**
+
+~~~text
+selected_files(self) -> list[str]
+
+Return the selected GIFs (file rows only).
+
+Returns:
+    GIF paths.
+~~~
+
+**`selected_folder`**
+
+~~~text
+selected_folder(self) -> str | None
+
+Return the folder of the first selected row.
+
+Returns:
+    Folder path, or None without a selection.
+~~~
+
+**`_play`**
+
+~~~text
+_play(self, key: str, fallback: str, kind: str) -> list[str]
+
+Open the selected GIFs or their videos with a ``[review]`` program.
+
+Args:
+    key: ``gif_viewer`` or ``video_player``.
+    fallback: Program if the key is empty.
+    kind: ``gif`` or ``video``.
+
+Returns:
+    Messages of the opener.
+~~~
+
+**`play_gif`**
+
+~~~text
+play_gif(self) -> list[str]
+
+Play the selected GIFs with ``[review] gif_viewer``.
+
+Returns:
+    Messages of the opener.
+~~~
+
+**`play_video`**
+
+~~~text
+play_video(self) -> list[str]
+
+Play the videos of the selected GIFs with ``[review] video_player``.
+
+Returns:
+    Messages of the opener.
+~~~
+
+**`play_both`**
+
+~~~text
+play_both(self) -> list[str]
+
+Play GIF and video of the selected GIFs side by side.
+
+Returns:
+    Messages of the openers.
+~~~
+
+**`open_folder`**
+
+~~~text
+open_folder(self) -> str
+
+Open the folder of the selection in the file manager.
+
+Returns:
+    Message of the opener.
+~~~
+
+**`reject`**
+
+~~~text
+reject(self) -> bool
+
+Run ``shrink --media gif --reject`` for the selected GIFs.
+
+Returns:
+    True if the command was started.
+~~~
+
+**`accept_folder`**
+
+~~~text
+accept_folder(self) -> bool
+
+Run ``shrink FOLDER --media gif --accept`` for the folder of the selection.
+
+Returns:
+    True if the command was started.
+~~~
+
+**`accept_all`**
+
+~~~text
+accept_all(self) -> bool
+
+Run ``shrink ROOT --media gif --accept`` for the whole collection.
+
+Returns:
+    True if the command was started.
+~~~
+
 ### `SavingsPanel` (`mediatools.gui.savingspanel`) {.unnumbered}
 
 ~~~text
@@ -17212,14 +17875,17 @@ Attributes:
     key: Key inside the section.
     label: Text in front of the input.
     kind: ``text``, ``path``, ``integer``, ``number``, ``choice``,
-        ``flag``, ``abbreviations``, ``relative`` or ``fixed`` (shown
-        but not changed here).
+        ``flag``, ``abbreviations``, ``relative``, ``program`` (a command
+        the file path is added to; since 1.28.0) or ``fixed`` (shown but
+        not changed here).
     hint: Short explanation below the input.
     choices: Allowed values of a ``choice``.
     minimum: Smallest allowed number, or None.
     maximum: Largest allowed number, or None.
     empty: True if the value may be empty (the command then uses its default).
     off: Value written when a ``flag`` is cleared (``""`` or ``no``).
+    mime: File type a ``program`` opens (its choices are the programs
+        that declare it).
 ~~~
 
 **`name`**
@@ -17247,6 +17913,20 @@ Returns:
     An explanation if the value is not allowed, else None.
 ~~~
 
+**`_check_text`**
+
+~~~text
+_check_text(self, value: str) -> str | None
+
+Check a value of the kinds that are not numbers.
+
+Args:
+    value: Entered text, not empty.
+
+Returns:
+    An explanation if the value is not allowed, else None.
+~~~
+
 **`_check_number`**
 
 ~~~text
@@ -17266,7 +17946,7 @@ Returns:
 ~~~text
 warning(self, value: str) -> str | None
 
-Return a note that does not stop saving (a missing folder).
+Return a note that does not stop saving (a missing folder or program).
 
 Args:
     value: Entered text.
@@ -17290,6 +17970,7 @@ __init__(
     maximum: float | None = None,
     empty: bool = True,
     off: str = '',
+    mime: str = '',
 ) -> None
 
 Initialize self.  See help(type(self)) for accurate signature.
@@ -17437,13 +18118,19 @@ Returns:
 **`_input`**
 
 ~~~text
-_input(self, page: ttk.Frame, field: SettingField) -> tk.Widget
+_input(
+    self,
+    page: ttk.Frame,
+    field: SettingField,
+    found: list[tuple[str, str]],
+) -> tk.Widget
 
 Build the input of one field.
 
 Args:
     page: Page of the section.
     field: The field.
+    found: Programs that declare the type of a ``program`` field.
 
 Returns:
     The widget (a frame for paths and fixed values).
@@ -17617,6 +18304,8 @@ Attributes:
         all values as they are in the file now.
     ask: Yes/no question (title, text) -> yes.
     choose_folder: Folder chooser (start folder) -> folder or empty.
+    programs: Programs that declare a MIME type -> ``(name, command)``
+        pairs (:class:`MimeApps`).
 ~~~
 
 **`close`**
@@ -17679,6 +18368,14 @@ choose_folder(start)
 
 ~~~
 
+**`programs`**
+
+~~~text
+programs(mime)
+
+
+~~~
+
 **`__init__`**
 
 ~~~text
@@ -17690,6 +18387,7 @@ __init__(
     saved: Callable[[list[str], dict[str, str]], object] = _nothing,
     ask: Callable[[str, str], bool] = SettingsHooks.<lambda>,
     choose_folder: Callable[[str], str] = SettingsHooks.<lambda>,
+    programs: Callable[[str], list[tuple[str, str]]] = SettingsHooks.<lambda>,
 ) -> None
 
 Initialize self.  See help(type(self)) for accurate signature.

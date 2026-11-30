@@ -5,6 +5,32 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-11-30
+
+### Added
+- GUI: *Jobs > Review GIF results...* lists the converted GIFs that wait
+  for accept, per folder, with the sizes of GIF and video and what accept
+  does there (delete or link). The list is read from the folder databases
+  in the background. *Play GIF*, *Play video* and *Play both* open them with
+  the programs of the new section `[review]` (`gif_viewer`, default
+  `xdg-open`; `video_player`, default `vlc`); *Open folder*; *Reject*,
+  *Accept folder* and *Accept all...* run the command line in the window's
+  output pane. The button *Review N GIFs...* next to *New job...* appears
+  while GIFs wait.
+- `mediatools shrink --media gif --reject GIF` (repeatable): keeps the GIF,
+  deletes its video for every name of the data and marks it `rejected`;
+  accept leaves it alone and a later GIF run does not convert it again
+  while it is unchanged.
+- Settings: section *Review* with the two programs; the field offers
+  `xdg-open` and the programs whose menu entry declares `image/gif` or
+  `video/mp4`, or takes a command.
+
+### Fixed
+- `shrink --media gif --accept FOLDER` and `gif --commit FOLDER` with a
+  folder inside the collection now look for further names of the GIFs'
+  data (hard links, e.g. in `_flat`) in the whole collection; before, such
+  a name outside the folder stayed a GIF and the space was not freed.
+
 ## [1.27.0] - 2026-11-30
 
 ### Added

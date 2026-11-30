@@ -12,6 +12,7 @@ from mediatools.core.datadir import DataDir
 from mediatools.core.datamigration import DataMigration
 from mediatools.core.placesreport import PlacesReport
 from mediatools.core.privacylists import PrivacyLists
+from mediatools.gui.mimeapps import MimeApps
 from mediatools.gui.opener import Opener
 from mediatools.gui.settingfield import SettingField
 from mediatools.gui.settingscatalog import SettingsCatalog
@@ -38,6 +39,8 @@ class SettingsHooks:
             all values as they are in the file now.
         ask: Yes/no question (title, text) -> yes.
         choose_folder: Folder chooser (start folder) -> folder or empty.
+        programs: Programs that declare a MIME type -> ``(name, command)``
+            pairs (:class:`MimeApps`).
     """
 
     close: Callable[[], object] = _nothing
@@ -46,6 +49,7 @@ class SettingsHooks:
     saved: Callable[[list[str], dict[str, str]], object] = _nothing
     ask: Callable[[str, str], bool] = lambda _title, _text: False
     choose_folder: Callable[[str], str] = lambda start: filedialog.askdirectory(initialdir=start)
+    programs: Callable[[str], list[tuple[str, str]]] = lambda mime: MimeApps().programs(mime)
 
 
 class SettingsDialog:
@@ -130,23 +134,28 @@ class SettingsDialog:
         page = ttk.Frame(body)
         page.columnconfigure(1, weight=1)
         for row, field in enumerate(fields):
+            found = self.hooks.programs(field.mime) if field.kind == "program" else []
+            hint = field.hint
+            if field.kind == "program":
+                hint += f"; declare {field.mime}: " + (", ".join(name for name, _command in found) or "none")
             ttk.Label(page, text=field.label).grid(row=2 * row, column=0, sticky="w", padx=(0, 8),
                                                    pady=(6, 0))
-            self._input(page, field).grid(row=2 * row, column=1, sticky="we", pady=(6, 0))
+            self._input(page, field, found).grid(row=2 * row, column=1, sticky="we", pady=(6, 0))
             note = self.notes[field.name] = tk.StringVar()
             ttk.Label(page, textvariable=note, style="Note.TLabel").grid(row=2 * row, column=2,
                                                                          sticky="w", padx=8)
-            if field.hint:
-                ttk.Label(page, text=field.hint, style="Hint.TLabel").grid(row=2 * row + 1, column=1,
-                                                                           columnspan=2, sticky="w")
+            if hint:
+                ttk.Label(page, text=hint, style="Hint.TLabel", wraplength=600).grid(
+                    row=2 * row + 1, column=1, columnspan=2, sticky="w")
         return page
 
-    def _input(self, page: ttk.Frame, field: SettingField) -> tk.Widget:
+    def _input(self, page: ttk.Frame, field: SettingField, found: list[tuple[str, str]]) -> tk.Widget:
         """Build the input of one field.
 
         Args:
             page: Page of the section.
             field: The field.
+            found: Programs that declare the type of a ``program`` field.
 
         Returns:
             The widget (a frame for paths and fixed values).
@@ -159,6 +168,9 @@ class SettingsDialog:
             if field.kind == "choice":
                 widget = ttk.Combobox(page, textvariable=variable, values=field.choices,
                                       state="readonly", width=16)
+            elif field.kind == "program":
+                widget = ttk.Combobox(page, textvariable=variable,
+                                      values=["xdg-open", *(command for _name, command in found)])
             elif field.kind in ("integer", "number"):
                 widget = ttk.Spinbox(page, textvariable=variable, width=8,
                                      from_=field.minimum if field.minimum is not None else 0,

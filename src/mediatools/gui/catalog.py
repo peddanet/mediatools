@@ -27,6 +27,10 @@ class CommandCatalog:
     need a terminal (``privacy --edit`` opens a text editor; in the GUI the
     lists are in *Maintenance > Settings... > Privacy*)."""
 
+    GUI_ONLY_ELSEWHERE = {"shrink": ("reject",)}
+    """Options left out of a form because another window of the GUI uses
+    them (``shrink --reject``: the review window, since 1.28.0)."""
+
     def __init__(self, parser: argparse.ArgumentParser, program: list[str] | None = None):
         """Remember the parser.
 
@@ -108,7 +112,9 @@ class CommandCatalog:
                 continue
             seen.add(id(parser))
             actions = parser._actions            # pylint: disable=protected-access
-            options = [spec for spec in map(self.option, actions) if spec is not None]
+            hidden = self.GUI_ONLY_ELSEWHERE.get(name, ())
+            options = [spec for spec in map(self.option, actions)
+                       if spec is not None and spec.dest not in hidden]
             result.append(CommandSpec(name=name, help=helps.get(name, ""), options=options,
                                       program=list(self.program)))
         return result

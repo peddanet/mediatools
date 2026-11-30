@@ -1,0 +1,127 @@
+"""Reject converted GIFs in the review: the video goes, the GIF stays."""
+from __future__ import annotations
+
+import logging
+import os
+import stat
+
+from mediatools.core.prompt import Prompt
+from mediatools.gifs.command import GifCommand, Item
+from mediatools.gifs.records import GifRecords
+
+
+class GifRejecter:
+    """Deletes the video of a converted GIF and marks the GIF ``rejected``.
+
+    The GIF stays as it is. Every name of its data (hard links, found in
+    the whole collection) is handled together: each ``.mp4`` name of the
+    video is deleted and each name's row becomes ``rejected``, so neither
+    ``--accept`` removes the GIF through another name nor a later ``shrink
+    --media gif`` converts it again while it is unchanged.
+
+    A video is deleted only if it is a regular file with the recorded size;
+    anything else is left and reported, and the GIF stays ``converted``.
+
+    Attributes:
+        command: Scans the GIFs and reaches the folder records.
+        log: Logger.
+    """
+
+    REASON = "rejected in the review"
+
+    def __init__(self, command: GifCommand, log: logging.Logger):
+        """Store the helpers.
+
+        Args:
+            command: GIF command (scan, records, configuration).
+            log: Logger.
+        """
+        self.command = command
+        self.log = log
+
+    def items(self, root: str, paths: list[str]) -> tuple[list[Item], list[str]]:
+        """Find the scan items of the given GIFs.
+
+        Args:
+            root: Tree to scan (the collection).
+            paths: GIF paths named by the user.
+
+        Returns:
+            The items whose decided status is ``converted``, and the paths
+            that are not such a GIF.
+        """
+        wanted = {os.path.abspath(path) for path in paths}
+        found: list[Item] = []
+        seen: set[str] = set()
+        for item in self.command.scan(root, 0, self.log):
+            names = {name["path"] for name in item["names"]}
+            hits = names & wanted
+            if hits and item["row"] and item["row"]["status"] == "converted":
+                found.append(item)
+                seen |= hits
+        return found, sorted(wanted - seen)
+
+    def video_ok(self, path: str, size: int | None) -> bool:
+        """Tell whether a ``.mp4`` name may be deleted.
+
+        Args:
+            path: The ``.mp4`` name.
+            size: Recorded video size.
+
+        Returns:
+            True for a regular file of the recorded size (or a missing one).
+        """
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            return True
+        if stat.S_ISREG(info.st_mode) and info.st_size == size:
+            return True
+        self.log.warning("left alone (not the recorded video): %s", path)
+        return False
+
+    def reject(self, root: str, paths: list[str], prompt: Prompt) -> int:
+        """Reject GIFs: delete their videos, mark them ``rejected``.
+
+        Args:
+            root: Collection folder (searched for every name of the GIFs' data).
+            paths: GIFs to reject.
+            prompt: Asks before anything is deleted.
+
+        Returns:
+            0 done or declined, 1 if a path was not a converted GIF or a
+            video could not be deleted.
+        """
+        items, unknown = self.items(root, paths)
+        for path in unknown:
+            self.log.error("not a converted GIF waiting for --accept: %s", path)
+        if not items:
+            self.log.info("nothing to reject")
+            return 1 if unknown else 0
+        videos = sum(len(item["names"]) for item in items)
+        self.log.info("plan: %i GIF file(s) keep their GIF; %i video name(s) are deleted, %.1f MB",
+                      len(items), videos, sum((i["row"] or {}).get("video_size") or 0 for i in items) / 1e6)
+        if not prompt.yes_no(f"Reject {len(items)} GIF(s) and delete their videos?"):
+            self.log.info("nothing was changed")
+            return 0
+        failed = len(unknown)
+        for item in items:
+            row = item["row"] or {}
+            targets = [GifRecords.video_name(name["path"]) for name in item["names"]]
+            if not all(self.video_ok(target, row.get("video_size")) for target in targets):
+                failed += 1
+                continue
+            try:
+                for target in targets:
+                    if os.path.lexists(target):
+                        os.remove(target)
+            except OSError as error:
+                self.log.error("cannot delete %s: %s", target, error)
+                failed += 1
+                continue
+            for name in item["names"]:
+                folder, base = os.path.split(name["path"])
+                self.command.records(folder).set_status(base, "rejected", self.REASON)
+            self.log.info("rejected: %s", item["path"])
+        self.log.info("done: %i rejected, %i not changed", len(items) + len(unknown) - failed, failed)
+        return 1 if failed else 0
