@@ -9723,6 +9723,156 @@ Returns:
     video could not be deleted.
 ~~~
 
+### `JobResults` (`mediatools.gifs.reviewjobs`) {.unnumbered}
+
+~~~text
+What one job left for review.
+
+Attributes:
+    entry: The remembered job.
+    folders: Folders with waiting GIFs (empty if none or not looked at).
+    left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
+    note: Why the job cannot be reviewed (``video job``, ``folder missing``), or empty.
+~~~
+
+**`gif`**
+
+~~~text
+gif(self) -> bool
+
+True for a job of ``shrink --media gif``.
+~~~
+
+**`waiting`**
+
+~~~text
+waiting(self) -> int
+
+Number of waiting GIFs.
+~~~
+
+**`reviewable`**
+
+~~~text
+reviewable(self) -> bool
+
+True if the job has results to review.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    entry: JobEntry,
+    folders: list[ReviewFolder] = <factory>,
+    left_alone: int = 0,
+    note: str = '',
+) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+### `ReviewJobs` (`mediatools.gifs.reviewjobs`) {.unnumbered}
+
+~~~text
+Reads every remembered shrink job and the GIFs each one left for accept.
+
+A job is its root folder and its filters (:class:`JobSpec`); its
+results are the GIFs with status ``converted`` in that set, read from
+the folder databases (:class:`ReviewList`). Jobs whose sets overlap (a
+folder and a subfolder of it) show the same GIF in both: it was
+converted once and belongs to both sets. Video jobs are listed but have
+nothing to review (their results replace the originals at once).
+
+Attributes:
+    db_name: File name of the shrink databases.
+    registry: Creates the job registry (replaceable in tests).
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, db_name: str, registry: Callable[[], JobRegistry] | None = None)
+
+Bind to the shrink databases and the job registry.
+
+Args:
+    db_name: File name of the shrink databases.
+    registry: Creates the registry; ``<state>/jobs.json`` if None.
+~~~
+
+**`default_registry`**
+
+~~~text
+default_registry() -> JobRegistry
+
+Return the registry of the remembered shrink jobs.
+
+Returns:
+    ``<state>/jobs.json`` (without ledger figures: not needed here).
+~~~
+
+**`jobs`**
+
+~~~text
+jobs(self) -> list[JobResults]
+
+List the jobs, the most recently active first, nothing read yet.
+
+Returns:
+    One entry per job; video jobs and jobs whose root is gone have a note.
+~~~
+
+**`load`**
+
+~~~text
+load(
+    self,
+    item: JobResults,
+    heartbeat: Callable[[int], None] | None = None,
+) -> JobResults
+
+Read the waiting GIFs of one job.
+
+Args:
+    item: The job; filled in place.
+    heartbeat: Called with the number of folders looked at so far, or None.
+
+Returns:
+    The same item.
+~~~
+
+**`total`**
+
+~~~text
+total(items: list[JobResults]) -> int
+
+Count the waiting GIFs of all jobs, each GIF once.
+
+Args:
+    items: Loaded jobs.
+
+Returns:
+    Number of distinct waiting GIFs.
+~~~
+
 ### `ReviewFile` (`mediatools.gifs.reviewlist`) {.unnumbered}
 
 ~~~text
@@ -9823,9 +9973,14 @@ would skip it as well). GIFs in folders of a downloader with a ``medias``
 table are left alone by ``--accept`` and only counted
 (:attr:`left_alone`).
 
+Since 1.28.1 the list belongs to a shrink job: its root and its
+smallest GIF size (``--min-size``) select the GIFs, the same set the
+job converted and its ``--accept`` removes.
+
 Attributes:
-    root: The collection folder.
+    root: Root folder of the job.
     db_name: File name of the shrink databases.
+    min_size: Smallest GIF size of the job in bytes (0: all).
     left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
     HEARTBEAT: Seconds between two calls of the heartbeat.
 ~~~
@@ -9833,13 +9988,14 @@ Attributes:
 **`__init__`**
 
 ~~~text
-__init__(self, root: str, db_name: str)
+__init__(self, root: str, db_name: str, min_size: int = 0)
 
-Bind the list to a collection.
+Bind the list to the set of a job.
 
 Args:
-    root: The collection folder.
+    root: Root folder of the job.
     db_name: File name of the shrink databases.
+    min_size: Smallest GIF size of the job in bytes (0: all).
 ~~~
 
 **`load`**
@@ -17562,9 +17718,10 @@ Returns:
 What the review window asks of the main window and the desktop.
 
 Attributes:
-    counted: Called with the number of waiting GIFs after each load.
+    counted: Called with the number of waiting GIFs of all jobs after each load.
     config: Creates a :class:`Config` (read at every load and play).
     opener: Builds the opener of a command (``[review]`` programs, ``xdg-open``).
+    jobs: Creates the reader of the jobs and their results (database file name).
 ~~~
 
 **`counted`**
@@ -17583,6 +17740,7 @@ __init__(
     counted: Callable[[int], object] = ReviewHooks.<lambda>,
     config: Callable[[], Config] = Config,
     opener: Callable[[str], Opener] = Opener.from_command,
+    jobs: Callable[[str], ReviewJobs] = ReviewJobs,
 ) -> None
 
 Initialize self.  See help(type(self)) for accurate signature.
@@ -17607,28 +17765,37 @@ Return self==value.
 ### `ReviewPanel` (`mediatools.gui.reviewpanel`) {.unnumbered}
 
 ~~~text
-Lists the converted GIFs per folder; play, reject and accept them.
+Lists every shrink job; shows the waiting GIFs of the chosen one.
 
-The list is read from the folder databases in a thread of its own
-(:class:`ReviewList`), with a heartbeat in the summary line; the window
-stays usable meanwhile. *Play GIF* and *Play video* start the programs
-of ``[review]`` (default ``xdg-open`` and ``vlc``), *Play both* starts
-both, *Open folder* the file manager. *Reject*, *Accept folder* and
-*Accept all...* run the command line in the output pane below
-(``mediatools shrink ... --media gif --reject GIF`` / ``--accept``):
-it shows the plan, asks before anything is deleted, refuses while a
-shrink runs, and the list is read again when it ends.
+Left: all remembered shrink jobs, the most recently active first, with
+the number of waiting GIFs. A job without waiting GIFs, a video job and
+a job whose folder is gone are grey and cannot be chosen. The newest job
+with waiting GIFs is chosen at first. Right: the waiting GIFs of the
+chosen job - its root and its smallest GIF size - per folder; a click on
+a column heading sorts the folders by it. The jobs are read in a thread
+of its own (:class:`ReviewJobs`) with a heartbeat in the summary line.
+
+*Play GIF* and *Play video* start the programs of ``[review]``
+(default ``xdg-open`` and ``vlc``), *Play both* starts both, *Open
+folder* the file manager. *Reject*, *Accept folder* and *Accept job...*
+run the command line in the output pane below (``mediatools shrink ...
+--media gif --reject GIF`` / ``--accept`` with the job's root or the
+folder and the job's ``--min-size``): it shows the plan, asks before
+anything is deleted, refuses while a shrink runs, and the jobs are read
+again when it ends.
 
 Attributes:
     frame: Container of the widgets (place it in the parent).
     hooks: Callbacks into the main window and the desktop.
-    tree: Folders and their GIFs.
+    joblist: The jobs.
+    tree: Folders and GIFs of the chosen job.
     summary: Text of the summary line.
     message: Result of the last button.
     console: Output pane of the commands.
-    folders: The loaded folders by path.
-    root: Collection folder of the last load, or an empty text.
-    loading: State of a running load (``looked``, ``result``, ``error``), or None.
+    results: The jobs and their results by job key, in list order.
+    chosen: Key of the chosen job, or an empty text.
+    loading: State of a running load (``looked``, ``done``, ``error``), or None.
+    order: Column the folders are sorted by, and whether descending.
 ~~~
 
 **`__init__`**
@@ -17641,12 +17808,40 @@ __init__(
     console: ConsoleView | None = None,
 )
 
-Build the window content (the list is not loaded yet).
+Build the window content (the jobs are not read yet).
 
 Args:
     master: Parent widget.
     hooks: Callbacks; the defaults if None.
-    console: Output pane for the commands; a new one below the list if None.
+    console: Output pane for the commands; a new one below the lists if None.
+~~~
+
+**`_joblist`**
+
+~~~text
+_joblist(self, panes: ttk.PanedWindow) -> ttk.Treeview
+
+Build the list of the jobs.
+
+Args:
+    panes: Parent.
+
+Returns:
+    The list.
+~~~
+
+**`_resulttree`**
+
+~~~text
+_resulttree(self, panes: ttk.PanedWindow) -> ttk.Treeview
+
+Build the list of the waiting GIFs.
+
+Args:
+    panes: Parent.
+
+Returns:
+    The list.
 ~~~
 
 **`finished`**
@@ -17654,7 +17849,7 @@ Args:
 ~~~text
 finished(self, code: int) -> None
 
-Read the list again after a command of the window.
+Read the jobs again after a command of the window.
 
 Args:
     code: Exit code of the command; the list shows the result either way.
@@ -17665,10 +17860,10 @@ Args:
 ~~~text
 start_load(self) -> bool
 
-Read the list again in a thread of its own.
+List the jobs and read their waiting GIFs in a thread of its own.
 
 Returns:
-    False if a load is already running or no collection folder is set.
+    False if a load is already running.
 ~~~
 
 **`poll_load`**
@@ -17679,19 +17874,86 @@ poll_load(self) -> None
 Show the heartbeat of a running load, or its result.
 ~~~
 
+**`show_jobs`**
+
+~~~text
+show_jobs(self, final: bool) -> int
+
+Fill the job list; after the load choose a job and report the count.
+
+Args:
+    final: True once every job was read.
+
+Returns:
+    Number of waiting GIFs of all jobs (each GIF once).
+~~~
+
+**`choose`**
+
+~~~text
+choose(self, key: str | None = None) -> bool
+
+Show the waiting GIFs of a job.
+
+Args:
+    key: Job key; the selected one if None.
+
+Returns:
+    False if the job cannot be reviewed (grey).
+~~~
+
+**`job`**
+
+~~~text
+job(self) -> JobResults | None
+
+Return the chosen job.
+
+Returns:
+    The job, or None.
+~~~
+
 **`show`**
 
 ~~~text
 show(self, folders: list[ReviewFolder], left_alone: int = 0) -> int
 
-Fill the list.
+Fill the list of the waiting GIFs of the chosen job.
 
 Args:
     folders: Folders with waiting GIFs.
     left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
 
 Returns:
-    Number of waiting GIFs.
+    Number of waiting GIFs shown.
+~~~
+
+**`sorted`**
+
+~~~text
+sorted(self, folders: list[ReviewFolder]) -> list[ReviewFolder]
+
+Sort the folders by the chosen column.
+
+Args:
+    folders: Folders.
+
+Returns:
+    The folders in the order of :attr:`order`.
+~~~
+
+**`sort`**
+
+~~~text
+sort(self, column: str) -> str
+
+Sort the folders by a column; a second click turns the order round.
+
+Args:
+    column: Column name (``#0`` for the folder).
+
+Returns:
+    The column.
 ~~~
 
 **`size`**
@@ -17728,6 +17990,17 @@ Return the folder of the first selected row.
 
 Returns:
     Folder path, or None without a selection.
+~~~
+
+**`filters`**
+
+~~~text
+filters(self) -> list[str]
+
+Return the job's smallest GIF size as an option.
+
+Returns:
+    ``["--min-size", size]``, or nothing for a job without it.
 ~~~
 
 **`_play`**
@@ -17806,18 +18079,18 @@ Returns:
 ~~~text
 accept_folder(self) -> bool
 
-Run ``shrink FOLDER --media gif --accept`` for the folder of the selection.
+Run ``shrink FOLDER --media gif --accept`` (job's ``--min-size``) for the selected folder.
 
 Returns:
     True if the command was started.
 ~~~
 
-**`accept_all`**
+**`accept_job`**
 
 ~~~text
-accept_all(self) -> bool
+accept_job(self) -> bool
 
-Run ``shrink ROOT --media gif --accept`` for the whole collection.
+Run ``shrink ROOT --media gif --accept`` (with its ``--min-size``) for the chosen job.
 
 Returns:
     True if the command was started.

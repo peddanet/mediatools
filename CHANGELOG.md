@@ -5,6 +5,20 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.1] - 2026-11-30
+
+### Fixed
+- GUI review: the window started from `[collection] root` and missed the
+  results of a GIF job whose root lay elsewhere. It now lists every
+  remembered shrink job with its number of waiting GIFs (video jobs, jobs
+  without waiting GIFs and jobs whose folder is gone are grey and cannot
+  be chosen) and shows the waiting GIFs of the chosen job - its root and
+  its `--min-size`. *Accept all...* became *Accept job...* (the job's root
+  and `--min-size`); *Accept folder* passes the job's `--min-size` too.
+  The job folder is shown by its name instead of ".", and *Accept folder*
+  on it says that it takes the whole job. A click on a column heading
+  sorts the folders.
+
 ## [1.28.0] - 2026-11-30
 
 ### Added

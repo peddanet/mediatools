@@ -1980,26 +1980,36 @@ taken by another file, the GIF stays. mediatools cannot restore removed
 GIFs - only a backup can (`mediatools sync` never deletes on the target,
 so the GIFs stay there until they are removed by hand).
 
-**Review (since 1.28.0).** The GUI window *Jobs > Review GIF results...*
-lists every GIF that waits for accept (status `converted`), grouped by
-folder, with the sizes of GIF and video and what accept does there
-(`delete` or `link`). The button *Review N GIFs...* next to *New job...*
-appears while GIFs wait. The list is read from the folder databases in the
-background; nothing is changed by reading it.
+**Review (since 1.28.0; by job since 1.28.1).** The GUI window *Jobs >
+Review GIF results...* starts from the shrink jobs. The list on the left
+holds every remembered job (the same as in the job dialog), the most
+recently active first, with the number of GIFs waiting for accept (status
+`converted`). Video jobs, jobs without waiting GIFs and jobs whose folder
+is gone are grey and cannot be chosen; the newest job with waiting GIFs is
+chosen at first. The right side shows the waiting GIFs of the chosen job -
+the GIFs of its set: below its root folder and at least its `--min-size` -
+grouped by folder, with the sizes of GIF and video and what accept does
+there (`delete` or `link`); the job folder itself is shown by its name with
+`(job folder)`. A click on a column heading sorts the folders. The results
+of a job are found in the folder databases by that set: each GIF has one
+row there, whichever run converted it, so jobs whose sets overlap (a folder
+and a subfolder of it) show the same GIF in both. The button *Review N
+GIFs...* next to *New job...* appears while GIFs wait in any job. The jobs
+are read in the background; nothing is changed by reading them.
 
 | Button | What it does |
 |---|---|
 | *Play GIF*, *Play video*, *Play both* | open the selected GIFs or their videos with the programs of `[review]` (`gif_viewer`, default `xdg-open`; `video_player`, default `vlc`; *Maintenance > Settings... > Review* lists the programs that declare `image/gif` or `video/mp4`) |
 | *Open folder* | the folder of the selection in the file manager |
 | *Reject* | `shrink --media gif --reject GIF ...` for the selected GIFs |
-| *Accept folder* | `shrink FOLDER --media gif --accept` for the folder of the selection |
-| *Accept all...* | `shrink <collection> --media gif --accept` |
+| *Accept folder* | `shrink FOLDER --media gif --accept` (with the job's `--min-size`) for the folder of the selection; for the job folder itself this is the whole job |
+| *Accept job...* | `shrink <job folder> --media gif --accept` with the job's `--min-size` |
 
-![The review window: waiting GIFs per folder with the sizes of GIF and video and what accept does there; Play GIF, Play video, Play both, Open folder, Reload; Reject, Accept folder, Accept all...; output pane of the commands](img/gui_review.png){width=100%}
+![The review window: the shrink jobs on the left (a video job and a job without waiting GIFs grey), the waiting GIFs of the chosen job per folder on the right; Play GIF, Play video, Play both, Open folder, Reload; Reject, Accept folder, Accept job...; output pane of the commands](img/gui_review.png){width=100%}
 
 The three commands run in the output pane of the window: they show their
 plan and ask before anything is deleted, refuse while a shrink job runs,
-and the list is read again afterwards. Not every image viewer plays
+and the jobs are read again afterwards. Not every image viewer plays
 animated GIFs; choose one that does.
 
 **Reject.** `--reject` keeps the GIF and deletes its video - for every name
@@ -2257,7 +2267,7 @@ the same.
 |---|---|
 | main window | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. A run started in a terminal is shown as well |
 | *New job...*, menu *Jobs* > *Shrink videos...* (Ctrl+N), *Shrink GIFs...* | the job dialog: all jobs so far and the shrink form, `--media` set to videos or GIFs; *Add*/*Change* of the queue open it as well |
-| menu *Jobs* | *Review GIF results...* (see [gif](#gif); also the button *Review N GIFs...* next to *New job...* while GIFs wait, since 1.28.0); triage, broken, flatten, sync, duplicates, gif, snapshot - each a form in a window of its own |
+| menu *Jobs* | *Review GIF results...* (by job; see [gif](#gif); also the button *Review N GIFs...* next to *New job...* while GIFs wait, since 1.28.0); triage, broken, flatten, sync, duplicates, gif, snapshot - each a form in a window of its own |
 | menu *Reports* | progress, estimate (forms), savings (freed space per session or per day, newest first, and the total) |
 | menu *Maintenance* | *Settings...* (Ctrl+,; see below), *Check databases...* (db-check), *Rename databases...* (rename-db), *Log and report files...* (`logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten), *Update...*, *Add to application menu*, *Remove from application menu* (both in the menu *mediatools* before 1.27.0) |
 
@@ -2469,6 +2479,7 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
+| `test_release_1281.py` | review by job: every job listed, results of its own set (root, `--min-size`), video jobs and missing folders grey, choosing, sorting, the job folder by name, accept with the job's filter, the count of the button |
 | `test_release_1280.py` | review: list per folder (hard links once, stale rows and `medias` folders left out), reject of every name, a foreign video left alone, accept below a folder with a further name in `_flat`, `--reject` not in the shrink form, programs from `.desktop` entries, opener commands, review window and its button |
 | `test_release_1270.py` | Settings dialog: every template key has one field, checks per kind, only changed keys written with comments kept, unreadable file, flags, privacy lists via `xdg-open`, folders and move of old data; menu *Maintenance* |
 | `test_release_1215.py` | `mediatools status`: advice per version pair, last version line counts, pending reload/stop, missing log, source checkout, exit codes |
