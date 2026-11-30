@@ -65,7 +65,7 @@ Args:
 ~~~text
 _add_admin_parsers(sub) -> None
 
-Define the subcommands rename-db, db-check, duplicates, config and snapshot.
+Define the subcommands rename-db, db-check, duplicates, gif, config and snapshot.
 
 Args:
     sub: Sub-parser collection of the main parser.
@@ -2931,6 +2931,9 @@ Schema::
     CREATE TABLE failures (name text NOT NULL PRIMARY KEY, size integer,
                            status text, reason text, at text)
     CREATE TABLE meta (key text NOT NULL PRIMARY KEY, value text)
+
+``mediatools gif`` adds a table ``gifs`` (see ``GifRecords``); a
+rebuild keeps it.
 
 Attributes:
     name: File name of the database.
@@ -8662,6 +8665,640 @@ Args:
 Returns:
     True for IDs and hash fragments (see the class description);
     purely numeric words need at least 10 digits.
+~~~
+
+## `mediatools.gifs`
+
+### `GifCommand` (`mediatools.gifs.command`) {.unnumbered}
+
+~~~text
+Runs ``mediatools gif``: report, convert, then remove the GIFs.
+
+Without options nothing is changed: the command counts the GIFs per
+origin and status and estimates the space a conversion frees.
+``--convert`` writes ``x.mp4`` next to every ``x.gif`` (the GIF stays);
+``--commit`` removes the converted GIFs after checking them once more.
+
+Origins (see :class:`OriginFinder`): GIFs in folders of a downloader
+with a ``medias`` table are left alone (it keeps track by its database
+and there are hardly any GIFs); in folders of a downloader with
+``campaign`` tables the GIF becomes a symbolic link to the video, so the
+downloader still finds ``x.gif``; everywhere else the GIF is deleted.
+
+A GIF that shows up again after ``--commit`` with the recorded SHA-256
+(a downloader fetched it again) is not converted twice: it is marked
+``converted`` again, reported, and goes with the next ``--commit``.
+
+Attributes:
+    directory: Validates a directory argument and returns it absolute.
+    config: Configuration (collection root, database name).
+    data: Data directories (logs, plans).
+    converter: Encodes one GIF.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    directory: Callable[[str], str],
+    config: Config | None = None,
+    data: DataDir | None = None,
+    converter: GifConverter | None = None,
+)
+
+Store the helpers.
+
+Args:
+    directory: Validates a directory argument (raises on error).
+    config: Configuration; read from the default place if None.
+    data: Data directories; the default ones if None.
+    converter: GIF encoder; the default one if None.
+~~~
+
+**`add_parser`**
+
+~~~text
+add_parser(sub: argparse._SubParsersAction) -> None
+
+Define the subcommand ``gif``.
+
+Args:
+    sub: Sub-parser collection of the main parser.
+~~~
+
+**`run`**
+
+~~~text
+run(self, args: argparse.Namespace) -> int
+
+Run the command.
+
+Args:
+    args: Parsed arguments.
+
+Returns:
+    0 done, 1 if a GIF failed, 2 for wrong options, 3 while a shrink job runs.
+~~~
+
+**`records`**
+
+~~~text
+records(self, folder: str) -> GifRecords
+
+Records of one folder.
+
+Args:
+    folder: Folder.
+
+Returns:
+    Its :class:`GifRecords` (database name from the configuration).
+~~~
+
+**`scan`**
+
+~~~text
+scan(self, root: str, min_size: int, log: logging.Logger) -> list[Item]
+
+Find the GIFs with their origin and status.
+
+Args:
+    root: Tree to search.
+    min_size: Smallest GIF size in bytes.
+    log: Logger.
+
+Returns:
+    Items, largest first.
+~~~
+
+**`_returned`**
+
+~~~text
+_returned(
+    self,
+    records: GifRecords,
+    path: str,
+    row: dict,
+    log: logging.Logger,
+) -> dict | None
+
+Handle a GIF that is back after it was removed.
+
+Args:
+    records: Records of its folder.
+    path: GIF path.
+    row: Its ``committed`` row.
+    log: Logger.
+
+Returns:
+    The row marked ``converted`` again if it is the same GIF and its
+    video still exists; None (treat as new) otherwise.
+~~~
+
+**`report`**
+
+~~~text
+report(self, items: list[Item], log: logging.Logger) -> None
+
+Log counts and sizes per origin and status (no names).
+
+Args:
+    items: Scan result.
+    log: Logger.
+~~~
+
+**`pending`**
+
+~~~text
+pending(item: Item) -> bool
+
+Tell whether a GIF still has to be converted.
+
+Args:
+    item: Scan item.
+
+Returns:
+    True for new GIFs and for GIFs whose last attempt was made on a
+    file of another size; never for folders of a downloader with a ``medias`` table.
+~~~
+
+**`_convert_one`**
+
+~~~text
+_convert_one(self, item: Item) -> tuple[Item, str, str]
+
+Convert one GIF and record the outcome.
+
+Args:
+    item: Scan item.
+
+Returns:
+    ``(item, status, reason)``.
+~~~
+
+**`convert`**
+
+~~~text
+convert(self, items: list[Item], jobs: int, log: logging.Logger) -> int
+
+Convert the pending GIFs, several at a time.
+
+Args:
+    items: Scan result.
+    jobs: Parallel encodes; 0 = a quarter of the CPU threads.
+    log: Logger.
+
+Returns:
+    0, or 1 if a GIF failed.
+~~~
+
+**`commit`**
+
+~~~text
+commit(self, root: str, items: list[Item], log: logging.Logger, prompt: Prompt) -> int
+
+Remove the converted GIFs after a final check.
+
+Args:
+    root: Tree (searched for further names of the GIFs' data).
+    items: Scan result.
+    log: Logger.
+    prompt: Asks for confirmation.
+
+Returns:
+    0 done or declined, 1 if a GIF could not be removed.
+~~~
+
+### `Item` (`mediatools.gifs.command`) {.unnumbered}
+
+~~~text
+One GIF found by the scan.
+
+Keys:
+    path: Path of the GIF.
+    size: Size in bytes.
+    kind: Downloader of the folder (``medias``, ``campaign``, ``plain``).
+    row: Its row in the folder's ``gifs`` table, or None.
+~~~
+
+### `GifCommitter` (`mediatools.gifs.committer`) {.unnumbered}
+
+~~~text
+Second stage of ``mediatools gif``: the GIFs go.
+
+Before anything is removed each GIF is checked again: it must still be
+the file that was converted (same size and SHA-256) and its video must
+exist. Further names of the same data (hard links, e.g. made by
+``flatten``) get a hard link to the video with ``.mp4`` instead of
+``.gif``; otherwise removing the GIF would free nothing.
+
+In folders of a downloader with ``campaign`` tables the GIF becomes a symbolic link
+``x.gif -> x.mp4``: a downloader that looks for ``x.gif`` finds a file
+and does not fetch it again. Elsewhere the GIF is deleted.
+
+Attributes:
+    log: Logger.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, log: logging.Logger)
+
+Store the logger.
+
+Args:
+    log: Logger.
+~~~
+
+**`other_names`**
+
+~~~text
+other_names(root: str, steps: list[Step]) -> None
+
+Find the further names of GIFs whose data has several names.
+
+Walks the whole tree, ``_flat`` folders included (hidden folders
+are left out), and fills ``others`` of the affected steps.
+
+Args:
+    root: Tree to search.
+    steps: Steps; changed in place.
+~~~
+
+**`write`**
+
+~~~text
+write(path: str, steps: list[Step]) -> None
+
+Store the steps as a JSON record (mode 600).
+
+Args:
+    path: Target file.
+    steps: Steps.
+~~~
+
+**`_relink`**
+
+~~~text
+_relink(self, step: Step) -> bool
+
+Point the further names of a GIF's data at the video.
+
+Args:
+    step: Step with ``others``.
+
+Returns:
+    True if every further name was replaced.
+~~~
+
+**`apply`**
+
+~~~text
+apply(
+    self,
+    steps: list[Step],
+    digest: Callable[[str], str],
+    done: Callable[[Step], None],
+) -> dict[str, int]
+
+Remove the GIFs of the steps that still match.
+
+Args:
+    steps: Steps.
+    digest: Function path -> SHA-256 (the GIF is read once more).
+    done: Called with every step whose GIF was removed.
+
+Returns:
+    Counts ``removed``, ``linked``, ``skipped``, ``error`` and ``freed``
+    (bytes).
+~~~
+
+### `Step` (`mediatools.gifs.committer`) {.unnumbered}
+
+~~~text
+One GIF to remove.
+
+Keys:
+    gif: Path of the GIF.
+    video: Path of the video that replaces it.
+    size: GIF size in bytes (as recorded).
+    sha256: GIF digest (as recorded).
+    kind: Downloader of the folder (``campaign`` gets a link).
+    others: Further names of the GIF's data (hard links, e.g. in ``_flat``).
+~~~
+
+### `GifConverter` (`mediatools.gifs.converter`) {.unnumbered}
+
+~~~text
+Turns ``x.gif`` into ``x.mp4`` with SVT-AV1 4:2:0 CRF 30.
+
+The settings come from the comparison of November 2026: AV1 4:2:0 CRF
+30 kept the look of the GIFs (it smooths their dither noise) at 2-9 %
+of their size. Every frame keeps its own display time
+(``-fps_mode passthrough``); an odd width or height is padded by one
+pixel. ``fps-num=25`` only tells the rate control what to expect: SVT-AV1
+refuses the 100 fps that GIF time stamps can look like.
+
+A result counts only if it decodes, has as many frames as the GIF and
+is smaller than the GIF. GIFs with transparent pixels are not converted:
+MP4 video has no transparency.
+
+Attributes:
+    ffmpeg: ffmpeg executable.
+    ffprobe: ffprobe executable.
+    timeout: Time limit of one ffmpeg run in seconds.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, ffmpeg: str = 'ffmpeg', ffprobe: str = 'ffprobe', timeout: int = 3600)
+
+Store the executables.
+
+Args:
+    ffmpeg: ffmpeg executable.
+    ffprobe: ffprobe executable.
+    timeout: Time limit of one ffmpeg run in seconds.
+~~~
+
+**`_run`**
+
+~~~text
+_run(self, cmd: list[str]) -> subprocess.CompletedProcess
+
+Run a command quietly.
+
+Args:
+    cmd: Argument list.
+
+Returns:
+    The finished process (output captured as text).
+~~~
+
+**`packets`**
+
+~~~text
+packets(self, path: str) -> int
+
+Count the frames of a file without decoding them.
+
+Args:
+    path: GIF or video.
+
+Returns:
+    Number of video packets, 0 if unknown.
+~~~
+
+**`decoded_frames`**
+
+~~~text
+decoded_frames(self, path: str) -> int
+
+Decode a video completely and count its frames.
+
+Args:
+    path: Video.
+
+Returns:
+    Number of decoded frames, 0 if it does not decode.
+~~~
+
+**`transparent`**
+
+~~~text
+transparent(self, path: str) -> bool
+
+Tell whether any pixel of any frame is not fully opaque.
+
+Args:
+    path: GIF.
+
+Returns:
+    True if the alpha channel falls below 255 anywhere.
+~~~
+
+**`convert`**
+
+~~~text
+convert(self, gif: str, target: str) -> tuple[bool, str]
+
+Encode a GIF and keep the video only if it passes every check.
+
+The video is written to a temporary name next to ``target`` and
+renamed only after the checks.
+
+Args:
+    gif: Source GIF.
+    target: Path of the video (``x.mp4``).
+
+Returns:
+    ``(True, "")`` or ``(False, reason)``; the reason starts with
+    ``transparent``, ``larger`` or ``failed``.
+~~~
+
+### `OriginFinder` (`mediatools.gifs.origin`) {.unnumbered}
+
+~~~text
+Classifies folders by the downloader database found above them.
+
+A downloader keeps a database near the folders it fills. This class
+looks at the folder and every parent up to the root, in each of them at
+the database files it holds and at those of its direct subfolders
+(hidden ones included, e.g. ``Metadata/`` or ``.something/``). The
+nearest database decides:
+
+* ``medias`` - a table ``medias`` with the columns ``filename`` and
+  ``downloaded``; this downloader keeps track by its database,
+* ``campaign`` - the tables ``campaign`` and ``post_tier``; whether this
+  downloader also looks at the files is not known,
+* ``plain`` - no downloader database: files collected by hand.
+
+Databases are opened read-only; results are cached per folder.
+
+Attributes:
+    root: Highest folder that is looked at.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, root: str)
+
+Bind the finder to a tree.
+
+Args:
+    root: Highest folder that is looked at.
+~~~
+
+**`classify`**
+
+~~~text
+classify(cls, path: str) -> str | None
+
+Tell which downloader wrote a database file.
+
+Args:
+    path: SQLite file.
+
+Returns:
+    ``medias``, ``campaign`` or None (not a downloader database).
+~~~
+
+**`_databases`**
+
+~~~text
+_databases(self, folder: str) -> list[str]
+
+Database files in a folder and in its direct subfolders.
+
+Args:
+    folder: Folder to look at.
+
+Returns:
+    Paths, sorted.
+~~~
+
+**`_own_kind`**
+
+~~~text
+_own_kind(self, folder: str) -> str | None
+
+Downloader of the databases at one level, cached.
+
+Args:
+    folder: Folder to look at.
+
+Returns:
+    ``medias``, ``campaign`` or None.
+~~~
+
+**`kind`**
+
+~~~text
+kind(self, folder: str) -> str
+
+Downloader that manages a folder.
+
+Args:
+    folder: Folder inside :attr:`root`.
+
+Returns:
+    ``medias``, ``campaign`` or ``plain``.
+~~~
+
+### `GifRecords` (`mediatools.gifs.records`) {.unnumbered}
+
+~~~text
+Remembers per folder which GIFs became videos.
+
+The rows live in the folder's shrink database (the file named by
+``[shrink] db_name``), in a table of their own; the shrink tables are not
+touched. Statuses:
+
+* ``converted`` - ``x.mp4`` exists and passed the checks, the GIF is
+  still there,
+* ``committed`` - the GIF was removed (or replaced by a link to the
+  video),
+* ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
+  ``reason`` says why.
+
+Schema::
+
+    CREATE TABLE gifs (name text NOT NULL PRIMARY KEY, size integer, sha256 text,
+                       video text, video_size integer, status text, reason text, at text)
+
+Attributes:
+    directory: Folder of the GIFs.
+    database: The folder's shrink database.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, directory: str, db_name: str | None = None)
+
+Bind the records to a folder.
+
+Args:
+    directory: Folder of the GIFs.
+    db_name: Database file name; the shrink default if None.
+~~~
+
+**`sha256`**
+
+~~~text
+sha256(path: str) -> str
+
+SHA-256 of a file.
+
+Args:
+    path: File.
+
+Returns:
+    Hex digest.
+~~~
+
+**`_connect`**
+
+~~~text
+_connect(self) -> Iterator[sqlite3.Connection]
+
+Open the database for one transaction, creating the table.
+
+Yields:
+    Open connection.
+~~~
+
+**`all`**
+
+~~~text
+all(self) -> dict[str, dict]
+
+Read every row.
+
+Returns:
+    Rows by GIF name; empty if there is no database or no table.
+~~~
+
+**`put`**
+
+~~~text
+put(self, name: str, **values) -> None
+
+Insert or replace one row.
+
+Args:
+    name: GIF file name.
+    **values: Column values; missing columns stay empty, ``at`` is now.
+~~~
+
+**`set_status`**
+
+~~~text
+set_status(self, name: str, status: str, reason: str = '') -> None
+
+Change the status of an existing row.
+
+Args:
+    name: GIF file name.
+    status: New status.
+    reason: New reason.
+~~~
+
+**`video_name`**
+
+~~~text
+video_name(gif_name: str) -> str
+
+Name of the video that replaces a GIF.
+
+Args:
+    gif_name: ``x.gif``.
+
+Returns:
+    ``x.mp4``.
 ~~~
 
 ## `mediatools.triage`

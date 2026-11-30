@@ -75,6 +75,7 @@ def test_catalog_covers_every_command_and_option() -> None:
     commands = {spec.name: spec for spec in catalog().commands()}
     assert set(commands) == {"shrink", "estimate", "queue", "reload", "status", "stop", "update",
                              "progress", "triage", "broken", "flatten", "sync", "rename-db", "db-check", "duplicates",
+                             "gif",
                              "config", "snapshot", "savings", "where"}
     shrink = commands["shrink"]
     assert shrink.option("--continue-log") is None            # hidden option

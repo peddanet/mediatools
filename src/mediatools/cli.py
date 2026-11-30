@@ -29,6 +29,7 @@ from mediatools.core.selfrestart import SelfRestart
 from mediatools.core.versioninfo import VersionInfo
 from mediatools.core.progressbase import ProgressBase
 from mediatools.dupes import DuplicatesCommand
+from mediatools.gifs import GifCommand
 from mediatools.flatten import FlatPlan, Flattener
 from mediatools.gui.desktopentry import DesktopEntry
 from mediatools.gui.launcher import GuiLauncher
@@ -235,13 +236,14 @@ class Cli:
 
     @staticmethod
     def _add_admin_parsers(sub) -> None:
-        """Define the subcommands rename-db, db-check, duplicates, config and snapshot.
+        """Define the subcommands rename-db, db-check, duplicates, gif, config and snapshot.
 
         Args:
             sub: Sub-parser collection of the main parser.
         """
         DatabaseCommand.add_parser(sub)
         DuplicatesCommand.add_parser(sub)
+        GifCommand.add_parser(sub)
 
         cmd = sub.add_parser("config", help="show, create or locate the configuration file")
         group = cmd.add_mutually_exclusive_group()

@@ -5,6 +5,22 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Added
+- `mediatools gif [PATH]` turns animated GIFs into AV1 videos (SVT-AV1
+  4:2:0 CRF 30, chosen by a visual comparison: 2-9 % of the GIF size).
+  Without options it only reports counts per origin and status and an
+  estimate. `--convert` writes `x.mp4` next to every `x.gif` and keeps it
+  only if it decodes, has every frame and is smaller; GIFs with transparent
+  pixels are left out. `--commit` checks every GIF once more (size and
+  SHA-256), gives further hard-linked names (e.g. in `_flat`) a `.mp4`
+  name on the video and removes the GIF - in folders of a downloader
+  with `campaign` tables it becomes a symbolic link `x.gif -> x.mp4`, GIFs
+  in folders of a downloader with a `medias` table are left alone. The
+  origin is recognised by the downloader database above a folder. A GIF that is downloaded again after
+  `--commit` is recognised by its digest and not converted twice. Results
+  are kept per folder in the table `gifs` of the shrink database; a rebuild
+  of a shared database (`db-check --fix`, shrink start) keeps it.
+
 ## [1.19.0] - 2026-11-29
 
 ### Added

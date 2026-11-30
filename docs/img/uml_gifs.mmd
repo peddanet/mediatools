@@ -1,0 +1,69 @@
+classDiagram
+  direction LR
+  class GifCommand {
+    +directory
+    +config
+    +data
+    +converter
+    +init(directory, config, data, converter)
+    +add_parser(sub)
+    +run(args)
+    +records(folder)
+    +scan(root, min_size, log)
+    -_returned(records, path, row, log)
+    +report(items, log)
+    +pending(item)
+    -_convert_one(item)
+    +convert(items, jobs, log)
+    +commit(root, items, log, prompt)
+  }
+  class Item {
+  }
+  class GifCommitter {
+    +log
+    +init(log)
+    +other_names(root, steps)
+    +write(path, steps)
+    -_relink(step)
+    +apply(steps, digest, done)
+  }
+  class Step {
+  }
+  class GifConverter {
+    +ffmpeg
+    +ffprobe
+    +timeout
+    +init(ffmpeg, ffprobe, timeout)
+    -_run(cmd)
+    +packets(path)
+    +decoded_frames(path)
+    +transparent(path)
+    +convert(gif, target)
+  }
+  class OriginFinder {
+    +root
+    +init(root)
+    +classify(path)
+    -_databases(folder)
+    -_own_kind(folder)
+    +kind(folder)
+  }
+  class GifRecords {
+    +directory
+    +database
+    +init(directory, db_name)
+    +sha256(path)
+    -_connect()
+    +all()
+    +put(name, values)
+    +set_status(name, status, reason)
+    +video_name(gif_name)
+  }
+  GifCommand ..> GifCommitter
+  GifCommand --> GifConverter
+  GifCommand ..> GifRecords
+  GifCommand ..> Item
+  GifCommand ..> OriginFinder
+  GifCommand ..> Step
+  GifCommitter ..> OriginFinder
+  GifCommitter ..> Step
