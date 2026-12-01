@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import concurrent.futures
 import logging
 import os
@@ -170,7 +171,15 @@ class GifCommand:
         try:
             if args.convert:
                 return self.convert(items, args.jobs, log, args.retry_failed)
-            return self.commit(self.search_root(root), items, log, Prompt(assume_yes=args.yes))
+            only = getattr(args, "only", None)
+            if only:
+                stray = [path for path in only
+                         if os.path.commonpath([root, os.path.abspath(path)]) != root]
+                for path in stray:
+                    log.error("outside the searched tree %s - give the job folder as PATH: %s", root, path)
+                if stray:
+                    return 2
+            return self.commit(self.search_root(root), items, log, Prompt(assume_yes=args.yes), only)
         finally:
             inhibitor.stop()
 
@@ -537,37 +546,64 @@ class GifCommand:
         log.info("check some videos, then: mediatools gif --commit")
         return 1 if tally["failed"] else 0
 
-    def commit(self, root: str, items: list[Item], log: logging.Logger, prompt: Prompt) -> int:
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments,too-many-locals
+    def commit(self, root: str, items: list[Item], log: logging.Logger, prompt: Prompt,
+               only: list[str] | None = None) -> int:
         """Remove the converted GIFs after a final check.
+
+        Before the question the plan names everything that will happen and
+        everything that will not, with the reason (since 1.28.5); after the
+        run a result block lists the GIFs that stayed by reason, and a report
+        file names each of them (``<state>/reports/accept-not-done_*.txt``).
 
         Args:
             root: Tree (searched for further names of the GIFs' data).
             items: Scan result.
             log: Logger.
             prompt: Asks for confirmation.
+            only: Accept only these GIFs (any of their names; since 1.28.5),
+                or None for every converted GIF of the scan.
 
         Returns:
-            0 done or declined, 1 if a GIF could not be removed.
+            0 done or declined, 1 if a GIF could not be removed or a named
+            GIF was not waiting for accept.
         """
+        wanted = {os.path.abspath(path) for path in only} if only else None
+        missed: list[tuple[str, str]] = []
         steps: list[Step] = []
         for item in items:
-            row = item["row"]
-            if item["kind"] == OriginFinder.MEDIAS or not row or row["status"] != "converted":
+            if wanted is not None and not {name["path"] for name in item["names"]} & wanted:
                 continue
+            reason = self.not_waiting(item)
+            if reason:
+                if wanted is not None or reason != "not converted":
+                    missed.append((item["path"], reason))
+                continue
+            row = item["row"] or {}
             steps.append({"names": [{"gif": n["path"], "video": GifRecords.video_name(n["path"]),
                                      "kind": n["kind"]} for n in item["names"]],
                           "size": row["size"], "sha256": row["sha256"], "others": []})
-        if not steps:
-            log.info("nothing to commit: no converted GIFs (run --convert first)")
-            return 0
+        if wanted is not None:
+            found = {name["path"] for item in items for name in item["names"]}
+            missed += [(path, "not a GIF of this job (gone, or smaller than the job's --min-size)")
+                       for path in sorted(wanted - found)]
         committer = GifCommitter(log)
         committer.other_names(root, steps, log)
         names = [n for s in steps for n in s["names"]]
         links = sum(1 for n in names if n["kind"] == OriginFinder.CAMPAIGN)
-        others = sum(len(s["others"]) for s in steps)
+        others = [o for s in steps for o in s["others"]]
+        renamed = self.renamed(steps)
         log.info("plan: %i GIF file(s), %.1f GB, %i name(s): %i deleted, %i replaced by a link to the video; "
-                 "%i further name(s) of their data (hard links, e.g. _flat) get a .mp4 name", len(steps),
-                 sum(s["size"] for s in steps) / 1e9, len(names), len(names) - links, links, others)
+                 "%i further name(s) of their data (hard links, e.g. _flat) are replaced by a name of the video",
+                 len(steps), sum(s["size"] for s in steps) / 1e9, len(names), len(names) - links, links, len(others))
+        if renamed:
+            log.info("  %i of these further names get the name '<name>.mp4' (e.g. x.webp.mp4): their plain "
+                     ".mp4 name belongs to another file", renamed)
+        self.explain("will NOT be removed", missed, log)
+        if not steps:
+            log.info("nothing to accept")
+            self.not_done(missed, log)
+            return 1 if wanted is not None and missed else 0
         plan = self.data.file("plans", "gif-commit", ".json")
         committer.write(plan, steps)
         log.info("plan stored: %s", plan)
@@ -589,9 +625,89 @@ class GifCommand:
         log.info("checking and removing %i GIF(s), %.1f GB to read (a progress line every %.0f s)",
                  len(steps), sum(s["size"] or 0 for s in steps) / 1e9, CommitProgress.INTERVAL)
         result = committer.apply(steps, GifRecords.sha256, record,
-                                 CommitProgress(log, len(steps), sum(s["size"] or 0 for s in steps)))
-        log.info("done: %i name(s) deleted, %i replaced by a link, %i file(s) skipped (changed), "
-                 "%i kept (a further name cannot get its .mp4 name - see the lines 'kept:' above), "
-                 "%i error(s); %.1f GB freed", result["removed"], result["linked"], result["skipped"],
-                 result["kept"], result["error"], result["freed"] / 1e9)
-        return 1 if result["error"] else 0
+                                 CommitProgress(log, len(steps), sum(s["size"] or 0 for s in steps)),
+                                 lambda path, why: missed.append((path, why)))
+        log.info("=" * 70)
+        log.info("RESULT: %i of %i GIF file(s) accepted, %.1f GB freed", len(steps) - result["skipped"]
+                 - result["error"], len(steps), result["freed"] / 1e9)
+        log.info("  %i name(s) deleted, %i replaced by a link to the video, %i further name(s) replaced by a "
+                 "name of the video (%i of them as <name>.mp4)", result["removed"], result["linked"],
+                 result["relinked"], result["renamed"])
+        self.not_done(missed, log)
+        return 1 if result["error"] or (wanted is not None and missed) else 0
+
+    @staticmethod
+    def not_waiting(item: Item) -> str:
+        """Tell why accept does not take a GIF of the scan, if it does not.
+
+        Args:
+            item: Scan item.
+
+        Returns:
+            Empty for a GIF waiting for accept, else the reason.
+        """
+        row = item["row"] or {}
+        status = row.get("status")
+        if status == "rejected":
+            if any((n["row"] or {}).get("status") == "converted" for n in item["names"]):
+                return "rejected under another name of the same data - finish it with Reject"
+            return "rejected"
+        if status != "converted":
+            return "not converted" if status in (None, "committed") else f"not converted ({status})"
+        if item["kind"] == OriginFinder.MEDIAS:
+            return "left alone by design: folder of a downloader with a medias table"
+        return ""
+
+    @staticmethod
+    def renamed(steps: list[Step]) -> int:
+        """Count the further names that will get another name than ``x.mp4``.
+
+        Args:
+            steps: Steps with ``others``.
+
+        Returns:
+            Their number (as far as the files tell before the run).
+        """
+        count = 0
+        for step in steps:
+            with contextlib.suppress(OSError):
+                video = os.stat(step["names"][0]["video"])
+                for other in step["others"]:
+                    count += GifCommitter.video_target(other, (video.st_dev, video.st_ino))[1]
+        return count
+
+    @staticmethod
+    def explain(title: str, missed: list[tuple[str, str]], log: logging.Logger) -> None:
+        """Log the GIFs that stay, counted by reason.
+
+        Args:
+            title: Heading of the block.
+            missed: GIF and reason.
+            log: Logger.
+        """
+        if not missed:
+            return
+        log.info("%s: %i GIF(s), by reason:", title, len(missed))
+        for reason, count in sorted(Counter(why for _path, why in missed).items(), key=lambda kv: -kv[1]):
+            log.info("  %6i  %s", count, reason)
+
+    def not_done(self, missed: list[tuple[str, str]], log: logging.Logger) -> str:
+        """Report the GIFs that stayed: counts in the log, every GIF in a file.
+
+        Args:
+            missed: GIF and reason.
+            log: Logger.
+
+        Returns:
+            Path of the report, or an empty text if every GIF was accepted.
+        """
+        if not missed:
+            log.info("NOT DONE: nothing - every chosen GIF was accepted")
+            return ""
+        self.explain("NOT DONE", missed, log)
+        path = self.data.file("reports", "accept-not-done", ".txt")
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8", errors="surrogateescape") as handle:
+            handle.write("".join(f"{why}\t{gif}\n" for gif, why in missed))
+        log.info("  every GIF with its reason: %s", path)
+        return path

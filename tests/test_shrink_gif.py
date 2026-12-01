@@ -60,7 +60,7 @@ def test_gif_run_and_accept(tmp_path: Path, capsys: pytest.CaptureFixture) -> No
     assert "converted: 0 | left out before (converted earlier or failed): 3" in output(capsys)
     assert main(["shrink", str(root), "--media", "gif", "--accept", "--min-size", "1K", "--yes"]) == 0
     out = output(capsys)
-    assert "done: 3 name(s) deleted" in out
+    assert "3 name(s) deleted" in out
     assert not first.exists() and not (root / "b/copy.gif").exists() and (root / "b/tiny.gif").exists()
 
 

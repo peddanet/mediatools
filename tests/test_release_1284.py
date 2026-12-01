@@ -117,7 +117,7 @@ def test_cli_reject_with_the_job_folder(tmp_path: Path) -> None:
 
 
 def test_accept_names_kept_gifs(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """A further name whose .mp4 name is taken: kept, counted apart from 'changed'.
+    """A further name whose .mp4 name is taken: since 1.28.5 replaced as <name>.mp4, the GIF goes.
 
     Args:
         tmp_path: Temporary directory (fixture).
@@ -133,5 +133,7 @@ def test_accept_names_kept_gifs(tmp_path: Path, caplog: pytest.LogCaptureFixture
         command = GifCommand(str)
         assert command.commit(str(root), command.scan(str(root), 0, log), log, Prompt(assume_yes=True)) == 0
     text = "\n".join(caplog.messages)
-    assert "0 file(s) skipped (changed), 1 kept (a further name cannot get its .mp4 name" in text
-    assert gif.exists() and status(gif) == "converted"
+    assert "1 of these further names get the name '<name>.mp4'" in text
+    assert "RESULT: 1 of 1 GIF file(s) accepted" in text and "(1 of them as <name>.mp4)" in text
+    assert not gif.exists() and status(gif) == "committed"
+    assert (root / "b" / "x.mp4").read_bytes() == b"another file" and (root / "b" / "x.webp.mp4").exists()

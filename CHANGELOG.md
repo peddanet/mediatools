@@ -5,6 +5,46 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+- Accept no longer keeps a GIF because a further name of its data (a hard
+  link, also one with another extension such as `x.webp`) cannot get its
+  `.mp4` name: that name now becomes `<name>.mp4` (`x.webp.mp4`, then
+  `<name>~2.mp4` ...) when the plain `.mp4` name belongs to another file.
+  The plan counts these names before the question, and each one is logged
+  with its new name.
+- Accept explains everything it does not do. Before the question the plan
+  lists every GIF of the job that will not be removed, counted by reason
+  (rejected, rejected in part, left alone in a `medias` downloader folder,
+  not converted with its status, not a GIF of the job). After the run a
+  block `RESULT` (GIFs accepted, space freed, names deleted, linked and
+  replaced) and a block `NOT DONE` (GIFs that stayed, by reason: GIF gone,
+  video missing, GIF changed in size or content, a name replaced by another
+  file, file-system error) follow; the report
+  `<state>/reports/accept-not-done_<time>.txt` (mode 600) names every such
+  GIF with its reason. Before, one result line counted "skipped (changed)"
+  and "kept" without naming the cause.
+- GUI review: *Accept folder* takes the GIFs of the selected folder row
+  only. Before, it passed the folder as PATH, so the GIFs of its
+  subfolders, which are rows of their own, were accepted with it.
+- GUI review: a grey job (video job, no waiting GIFs, folder missing) can be
+  chosen; a text below the lists says what the chosen job does (its command
+  line and effect) and what it did so far (its GIF names by status: waiting,
+  accepted, rejected, `.mp4` name taken, transparent, too small, not
+  smaller, failed; GIFs left alone in downloader folders).
+
+### Added
+- `shrink --media gif --accept-gif GIF` (repeatable): accept only the named
+  GIFs of the job given as PATH; a GIF outside PATH stops the command
+  (exit code 2), a named GIF that is not waiting is reported with its
+  reason (exit code 1).
+- `shrink --media gif --reject-all`: reject every converted GIF below PATH
+  from `--min-size` on (GIFs in `medias` downloader folders excluded, as in
+  the review).
+- GUI review: accept and reject each for the selection (selected GIFs and
+  every GIF of a selected folder row), the folder row of the selection, and
+  the whole job: *Accept selected*, *Accept folder*, *Accept job...*,
+  *Reject selected* (before: *Reject*), *Reject folder*, *Reject job...*.
+
 ## [1.28.4] - 2026-12-01
 
 ### Fixed

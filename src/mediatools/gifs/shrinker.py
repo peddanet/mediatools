@@ -273,9 +273,15 @@ class GifShrinker(Shrinker):
         cmd.add_argument("--accept", action="store_true",
                          help="with --media gif: remove the converted GIFs (folders of a downloader with "
                               "campaign tables keep x.gif as a link to x.mp4); asks first unless --yes")
+        cmd.add_argument("--accept-gif", action="append", metavar="GIF",
+                         help="with --media gif: like --accept, but only this GIF (repeatable; PATH is the "
+                              "job folder)")
         cmd.add_argument("--reject", action="append", metavar="GIF",
                          help="with --media gif: keep this converted GIF and delete its video; it is not "
                               "converted again (repeatable); asks first unless --yes")
+        cmd.add_argument("--reject-all", action="store_true",
+                         help="with --media gif: --reject for every converted GIF below PATH (from --min-size "
+                              "on); asks first unless --yes")
 
     @staticmethod
     def jobs(args: argparse.Namespace, config: Config) -> int:
@@ -328,13 +334,16 @@ class GifShrinker(Shrinker):
         Returns:
             Exit code of :meth:`GifRejecter.reject`, or 2 with wrong options.
         """
-        if args.media != "gif" or args.accept:
-            print("--reject works with --media gif and not together with --accept")
+        if args.media != "gif" or args.accept or args.accept_gif or (args.reject and args.reject_all):
+            print("--reject / --reject-all work with --media gif, one of them, and not together with --accept")
             return 2
         log = RunLog("gif").logger
         command = GifCommand(directory)
-        return GifRejecter(command, log).reject(command.search_root(root), args.reject,
-                                                Prompt(assume_yes=args.yes))
+        rejecter = GifRejecter(command, log)
+        if args.reject_all:
+            return rejecter.reject_all(command.search_root(root), root, args.min_size or 0,
+                                       Prompt(assume_yes=args.yes))
+        return rejecter.reject(command.search_root(root), args.reject, Prompt(assume_yes=args.yes))
 
     @staticmethod
     def accept(directory: Callable[[str], str], root: str, args: argparse.Namespace) -> int:
@@ -352,5 +361,5 @@ class GifShrinker(Shrinker):
             print("--accept works with --media gif; reviewed video copies (--keep-copies) are not handled yet")
             return 2
         gif_args = argparse.Namespace(path=root, min_size=(args.min_size or 0) / 1e6, convert=False, commit=True,
-                                      jobs=None, yes=args.yes, retry_failed=False)
+                                      jobs=None, yes=args.yes, retry_failed=False, only=args.accept_gif)
         return GifCommand(directory).run(gif_args)

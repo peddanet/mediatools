@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import os
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from mediatools.core.datadir import DataDir
 from mediatools.gifs.reviewlist import ReviewFolder, ReviewList
 from mediatools.shrink.jobregistry import JobEntry, JobRegistry
+from mediatools.shrink.jobspec import JobSpec
 
 
 @dataclass
@@ -20,6 +22,8 @@ class JobResults:
         left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
         note: Why the job cannot be reviewed (``video job``, ``folder missing``), or empty.
         unreadable: Folders whose database could not be read (since 1.28.2).
+        counts: GIF names of the job by status (since 1.28.5; empty until loaded).
+        loaded: True once the results were read.
     """
 
     entry: JobEntry
@@ -27,6 +31,50 @@ class JobResults:
     left_alone: int = 0
     note: str = ""
     unreadable: list[str] = field(default_factory=list)
+    counts: Counter = field(default_factory=Counter)
+    loaded: bool = False
+
+    STATES = (("converted", "converted, waiting for accept or reject"), ("committed", "accepted (GIF removed)"),
+              ("rejected", "rejected (GIF kept, video deleted)"),
+              ("taken", "not converted: an x.mp4 of another file exists (.mp4 name taken)"),
+              ("transparent", "not converted: transparent (stay GIFs)"),
+              ("small", "not converted: smaller than 64x64"), ("larger", "not converted: video not smaller"),
+              ("failed", "conversion failed"))
+    """Status names of the ``gifs`` table and how :meth:`describe` explains them."""
+
+    def describe(self) -> str:
+        """Explain what the job does and what it did so far (since 1.28.5).
+
+        Returns:
+            Some lines: command, effect, and - for a loaded GIF job - its
+            GIF names by status.
+        """
+        spec = self.entry.spec
+        if not self.gif:
+            lines = [f"mediatools shrink {spec.label()}",
+                     "Video job: replaces each video in place by a smaller HEVC encode. Its results are "
+                     "final at once - there is nothing to accept or reject in this window."]
+        else:
+            size = f"from {JobSpec.size_text(spec.min_size)} on" if spec.min_size else "of any size"
+            lines = [f"mediatools shrink {spec.root} --media gif"
+                     + (f" --min-size {JobSpec.size_text(spec.min_size)}" if spec.min_size else ""),
+                     f"GIF job: animated GIFs {size} below the job folder become x.mp4 (AV1) next to the GIF. "
+                     "The GIF stays until you accept it here (Accept removes it, or leaves x.gif as a link to "
+                     "x.mp4 in folders of a downloader with campaign tables); Reject keeps the GIF and "
+                     "deletes the video."]
+        if self.note == "folder missing":
+            lines.append("The job folder does not exist any more.")
+        elif self.gif and self.loaded:
+            known = dict(self.STATES)
+            parts = [f"{self.counts[key]} {text}" for key, text in self.STATES if self.counts[key]]
+            parts += [f"{count} {key}" for key, count in sorted(self.counts.items()) if key not in known]
+            lines.append("GIF names of this job by status: " + ("; ".join(parts) if parts else "none recorded yet"))
+            if self.left_alone:
+                lines.append(f"{self.left_alone} converted GIF(s) lie in folders of a downloader with a medias "
+                             "table: left alone by design, not listed.")
+            if not self.waiting:
+                lines.append("Nothing waits for accept in this job.")
+        return "\n".join(lines)
 
     @property
     def gif(self) -> bool:
@@ -111,6 +159,8 @@ class ReviewJobs:
         item.folders = listing.load(heartbeat)
         item.left_alone = listing.left_alone
         item.unreadable = listing.unreadable
+        item.counts = listing.counts
+        item.loaded = True
         return item
 
     @staticmethod

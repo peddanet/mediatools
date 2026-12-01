@@ -23,7 +23,11 @@ classDiagram
     +announce(items, retry_failed, log)
     -_account(result, tally, log)
     +convert(items, jobs, log, retry_failed)
-    +commit(root, items, log, prompt)
+    +commit(root, items, log, prompt, only)
+    +not_waiting(item)
+    +renamed(steps)
+    +explain(title, missed, log)
+    +not_done(missed, log)
   }
   class Item {
   }
@@ -50,9 +54,11 @@ classDiagram
     +init(log)
     +other_names(root, steps, log)
     +write(path, steps)
+    +video_target(other, video)
     -_relink(step)
-    +apply(steps, digest, done, progress)
+    +apply(steps, digest, done, progress, missed)
     +unchanged(step, digest)
+    +check(step, digest)
   }
   class Step {
   }
@@ -101,7 +107,10 @@ classDiagram
     +items(root, paths)
     +outside(root, paths)
     +video_ok(path, size)
+    +everything(root, job, min_size)
+    +reject_all(root, job, min_size, prompt)
     +reject(root, paths, prompt)
+    +apply(items, unknown, prompt)
   }
   class JobResults {
     +entry
@@ -109,10 +118,13 @@ classDiagram
     +left_alone
     +note
     +unreadable
+    +counts
+    +loaded
+    +describe()
     +gif()
     +waiting()
     +reviewable()
-    +init(entry, folders, left_alone, note, unreadable)
+    +init(entry, folders, left_alone, note, unreadable, counts, loaded)
   }
   class ReviewJobs {
     +db_name
@@ -148,6 +160,7 @@ classDiagram
     +min_size
     +left_alone
     +unreadable
+    +counts
     +HEARTBEAT
     +init(root, db_name, min_size)
     +load(heartbeat)
@@ -198,6 +211,7 @@ classDiagram
   GifRejecter --> GifCommand
   GifRejecter ..> GifRecords
   GifRejecter ..> Item
+  GifRejecter ..> OriginFinder
   JobResults ..> ReviewFolder
   ReviewJobs ..> JobResults
   ReviewJobs ..> ReviewList

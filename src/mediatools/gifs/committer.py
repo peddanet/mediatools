@@ -52,8 +52,12 @@ class GifCommitter:
     Before anything is removed each GIF is checked again: it must still be
     the file that was converted (same size and SHA-256) and its video must
     exist. Further names of the same data (hard links, e.g. made by
-    ``flatten``) get a hard link to the video with ``.mp4`` instead of
-    ``.gif``; otherwise removing the GIF would free nothing.
+    ``flatten``) are replaced by a hard link to the video with ``.mp4``
+    instead of their extension; otherwise removing the GIF would free
+    nothing. If that ``.mp4`` name belongs to another file, the further name
+    gets the free name ``<name>.mp4`` (e.g. ``x.webp.mp4``), then
+    ``<name>~2.mp4`` and so on (:meth:`video_target`, since 1.28.5; before,
+    the GIF was kept).
 
     In folders of a downloader with ``campaign`` tables the GIF becomes a symbolic link
     ``x.gif -> x.mp4``: a downloader that looks for ``x.gif`` finds a file
@@ -118,30 +122,64 @@ class GifCommitter:
             json.dump({"kind": "gif-commit", "steps": steps}, handle, indent=1)
         os.chmod(path, 0o600)
 
-    def _relink(self, step: Step) -> bool:
-        """Point the further names of a GIF's data at the video.
+    @staticmethod
+    def video_target(other: str, video: tuple[int, int]) -> tuple[str, bool]:
+        """Choose the ``.mp4`` name a further name of a GIF's data becomes.
+
+        Args:
+            other: The further name.
+            video: Device and inode of the video.
+
+        Returns:
+            The name and whether it differs from the plain ``x.mp4``: ``x.mp4``
+            if it is free or already the video, else the first free (or
+            video) name of ``x.webp.mp4``, ``x.webp~2.mp4``, ``x.webp~3.mp4`` ...
+
+        Raises:
+            FileExistsError: None of the 1000 names is free.
+        """
+        plain = os.path.splitext(other)[0] + ".mp4"
+        candidates = [plain, other + ".mp4"] + [f"{other}~{number}.mp4" for number in range(2, 1000)]
+        for candidate in candidates:
+            try:
+                info = os.lstat(candidate)
+            except FileNotFoundError:
+                return candidate, candidate != plain
+            if (info.st_dev, info.st_ino) == video:
+                return candidate, candidate != plain
+        raise FileExistsError(f"no free .mp4 name for {other}")
+
+    def _relink(self, step: Step) -> list[tuple[str, str]]:
+        """Replace the further names of a GIF's data by names of the video.
 
         Args:
             step: Step with ``others``.
 
         Returns:
-            True if every further name was replaced.
+            The further names that got another name than ``x.mp4``, with that name.
+
+        Raises:
+            OSError: A name could not be linked or removed (the GIF stays;
+                names replaced before stay replaced - they point at the
+                checked video).
         """
         video = os.stat(step["names"][0]["video"])
+        renamed = []
         for other in step["others"]:
-            target = os.path.splitext(other)[0] + ".mp4"
-            if os.path.lexists(target):
-                info = os.lstat(target)
-                if (info.st_dev, info.st_ino) != (video.st_dev, video.st_ino):
-                    self.log.warning("kept: a further name of a GIF cannot get its .mp4 name (taken): %s", other)
-                    return False
-            else:
+            target, moved = self.video_target(other, (video.st_dev, video.st_ino))
+            if not os.path.lexists(target):
                 os.link(step["names"][0]["video"], target)
             os.remove(other)
-        return True
+            if moved:
+                renamed.append((other, target))
+                self.log.info("further name replaced under another name (its .mp4 name belongs to another "
+                              "file): %s -> %s", other, os.path.basename(target))
+        return renamed
 
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
     def apply(self, steps: list[Step], digest: Callable[[str], str],
-              done: Callable[[Step], None], progress: CommitProgress | None = None) -> dict[str, int]:
+              done: Callable[[Step], None], progress: CommitProgress | None = None,
+              missed: Callable[[str, str], None] | None = None) -> dict[str, int]:
         """Remove the GIFs of the steps that still match.
 
         Args:
@@ -149,26 +187,31 @@ class GifCommitter:
             digest: Function path -> SHA-256 (the GIF is read once more).
             done: Called with every step whose GIF was removed.
             progress: Logs where the run stands (since 1.28.3), or None.
+            missed: Called with the GIF and the reason for every GIF that
+                stays (since 1.28.5), or None.
 
         Returns:
-            Counts ``removed``, ``linked``, ``skipped`` (changed or video
-            missing), ``kept`` (a further name cannot get its ``.mp4`` name,
-            since 1.28.4), ``error`` and ``freed`` (bytes).
+            Counts ``removed``, ``linked``, ``relinked`` (further names
+            replaced), ``renamed`` (of them under another name than
+            ``x.mp4``, since 1.28.5), ``skipped`` (see :meth:`check`),
+            ``error`` and ``freed`` (bytes).
         """
-        result = {"removed": 0, "linked": 0, "skipped": 0, "kept": 0, "error": 0, "freed": 0}
+        result = {"removed": 0, "linked": 0, "relinked": 0, "renamed": 0, "skipped": 0, "error": 0, "freed": 0}
         for step in steps:
             first = step["names"][0]["gif"]
             freed = result["freed"]
             if progress is not None:
                 progress.begin(first)
             try:
-                if not self.unchanged(step, digest):
+                reason = self.check(step, digest)
+                if reason:
                     result["skipped"] += 1
-                    self.log.warning("skipped (changed since conversion or video missing): %s", first)
+                    self.log.warning("not removed (%s): %s", reason, first)
+                    if missed is not None:
+                        missed(first, reason)
                     continue
-                if not self._relink(step):
-                    result["kept"] += 1
-                    continue
+                result["renamed"] += len(self._relink(step))
+                result["relinked"] += len(step["others"])
                 for name in step["names"]:
                     if name["kind"] == OriginFinder.CAMPAIGN:
                         tmp = os.path.join(os.path.dirname(name["gif"]), f".{os.path.basename(name['gif'])}.link")
@@ -185,14 +228,29 @@ class GifCommitter:
             except OSError as error:
                 result["error"] += 1
                 self.log.error("cannot remove %s: %s", first, error)
+                if missed is not None:
+                    missed(first, f"error: {error.strerror or error}")
             finally:
                 if progress is not None:
                     progress.end(step["size"] or 0, result["freed"] - freed)
         return result
 
-    @staticmethod
-    def unchanged(step: Step, digest: Callable[[str], str]) -> bool:
+    @classmethod
+    def unchanged(cls, step: Step, digest: Callable[[str], str]) -> bool:
         """Check that a GIF file is still the one that was converted.
+
+        Args:
+            step: Step.
+            digest: Function path -> SHA-256.
+
+        Returns:
+            True if the step may run (:meth:`check` found nothing).
+        """
+        return not cls.check(step, digest)
+
+    @staticmethod  # pylint: disable-next=too-many-return-statements
+    def check(step: Step, digest: Callable[[str], str]) -> str:
+        """Tell why a GIF file may not be removed, if it may not.
 
         Every name must still be a regular file of the same data, every
         ``.mp4`` name a name of the same video, and the data must have the
@@ -203,17 +261,29 @@ class GifCommitter:
             digest: Function path -> SHA-256.
 
         Returns:
-            True if the step may run.
+            Empty if the step may run, else the reason (since 1.28.5; before,
+            only "changed or video missing").
         """
         try:
             first = os.lstat(step["names"][0]["gif"])
-            video = os.stat(step["names"][0]["video"])
-            for name in step["names"]:
-                info = os.lstat(name["gif"])
-                if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) != (first.st_dev, first.st_ino):
-                    return False
-                if (os.stat(name["video"]).st_dev, os.stat(name["video"]).st_ino) != (video.st_dev, video.st_ino):
-                    return False
         except FileNotFoundError:
-            return False
-        return first.st_size == step["size"] and digest(step["names"][0]["gif"]) == step["sha256"]
+            return "GIF gone"
+        try:
+            video = os.stat(step["names"][0]["video"])
+        except FileNotFoundError:
+            return "video missing"
+        for name in step["names"]:
+            try:
+                info = os.lstat(name["gif"])
+                other = os.stat(name["video"])
+            except FileNotFoundError:
+                return "a name of the GIF or its .mp4 name is gone"
+            if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) != (first.st_dev, first.st_ino):
+                return "a name of the GIF is no longer the same file"
+            if (other.st_dev, other.st_ino) != (video.st_dev, video.st_ino):
+                return "an .mp4 name is no longer the converted video"
+        if first.st_size != step["size"]:
+            return "GIF changed since conversion (size)"
+        if digest(step["names"][0]["gif"]) != step["sha256"]:
+            return "GIF changed since conversion (content)"
+        return ""

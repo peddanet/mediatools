@@ -35,7 +35,7 @@ class ReviewHooks:
     jobs: Callable[[str], ReviewJobs] = ReviewJobs
 
 
-class ReviewPanel:  # pylint: disable=too-many-instance-attributes
+class ReviewPanel:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
     """Lists every shrink job; shows the waiting GIFs of the chosen one.
 
     Left: all remembered shrink jobs, the most recently active first, with
@@ -46,14 +46,22 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
     a column heading sorts the folders by it. The jobs are read in a thread
     of its own (:class:`ReviewJobs`) with a heartbeat in the summary line.
 
+    Below the lists a text says what the chosen job does and what it did
+    so far (its GIF names by status); a grey job can be chosen to read it
+    (since 1.28.5).
+
     *Play GIF* and *Play video* start the programs of ``[review]``
     (default ``xdg-open`` and ``vlc``), *Play both* starts both, *Open
-    folder* the file manager. *Reject*, *Accept folder* and *Accept job...*
-    run the command line in the output pane below (``mediatools shrink ...
-    --media gif --reject GIF`` / ``--accept`` with the job's root or the
-    folder and the job's ``--min-size``): it shows the plan, asks before
-    anything is deleted, refuses while a shrink runs, and the jobs are read
-    again when it ends.
+    folder* the file manager. Accept and Reject each act on three sets
+    (since 1.28.5): *selected* - the selected GIFs plus every GIF of a
+    selected folder row; *folder* - the GIFs of the folder row of the
+    selection (that folder only, not its subfolders); *job* - every GIF of
+    the job. They run the command line in the output pane below
+    (``mediatools shrink <job folder> --media gif`` with ``--accept-gif GIF``
+    ..., ``--accept``, ``--reject GIF`` ... or ``--reject-all``, and the
+    job's ``--min-size``): it shows the plan with everything that will not
+    happen and why, asks before anything is deleted, refuses while a
+    shrink runs, and the jobs are read again when it ends.
 
     Attributes:
         frame: Container of the widgets (place it in the parent).
@@ -68,6 +76,9 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         loading: State of a running load (``looked``, ``done``, ``error``), or None.
         order: Column the folders are sorted by, and whether descending.
     """
+
+    ARGV_LIMIT = 1_000_000
+    """Most bytes of GIF paths passed on one command line (Linux allows about 2 MB)."""
 
     REJECTED = "rejected - finish with Reject"
     """Text in *at accept* of a GIF whose data is rejected under another name."""
@@ -85,6 +96,7 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         self.hooks = hooks or ReviewHooks()
         self.summary = tk.StringVar(value="not loaded yet")
         self.message = tk.StringVar()
+        self.about = tk.StringVar(value="")
         self.results: dict[str, JobResults] = {}
         self.chosen = ""
         self.loading: dict | None = None
@@ -94,11 +106,16 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         panes.pack(fill="both", expand=True, pady=4)
         self.joblist = self._joblist(panes)
         self.tree = self._resulttree(panes)
+        about = ttk.Label(self.frame, textvariable=self.about, justify="left", wraplength=900)
+        about.pack(fill="x", pady=(0, 4))
+        about.bind("<Configure>", lambda event: about.configure(wraplength=max(300, event.width - 8)))
         for row in ((("Play GIF", self.play_gif), ("Play video", self.play_video),
                      ("Play both", self.play_both), ("Open folder", self.open_folder),
                      ("Reload", self.start_load)),
-                    (("Reject", self.reject), ("Accept folder", self.accept_folder),
-                     ("Accept job...", self.accept_job))):
+                    (("Accept selected", self.accept_selected), ("Accept folder", self.accept_folder),
+                     ("Accept job...", self.accept_job)),
+                    (("Reject selected", self.reject), ("Reject folder", self.reject_folder),
+                     ("Reject job...", self.reject_job))):
             strip = ttk.Frame(self.frame)
             strip.pack(fill="x", pady=(0, 4))
             for text, command in row:
@@ -264,6 +281,7 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
             self.joblist.selection_set(first)
             self.choose(first)
         else:
+            self.about.set("")
             self.show([])
         return total
 
@@ -280,11 +298,14 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
             selection = self.joblist.selection()
             key = selection[0] if selection else ""
         item = self.results.get(key)
-        if item is None or not item.reviewable:
-            if item is not None:
-                self.message.set(f"nothing to review in this job ({item.note or 'no waiting GIFs'})")
-            if self.chosen in self.results and self.chosen != key:
-                self.joblist.selection_set(self.chosen)
+        if item is None:
+            return False
+        self.about.set(item.describe())
+        if not item.reviewable:
+            self.chosen = key
+            self.show([])
+            self.message.set(f"nothing to review in this job ({item.note or 'no waiting GIFs'}) - "
+                             "see the text above")
             return False
         self.chosen = key
         self.show(item.folders, item.left_alone)
@@ -386,6 +407,34 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         """
         return [iid[2:] for iid in self.tree.selection() if iid.startswith("f:")]
 
+    def folder_files(self, path: str) -> list[str]:
+        """Return every GIF the list shows in one folder row.
+
+        Args:
+            path: The folder.
+
+        Returns:
+            GIF paths (waiting and rejected in part).
+        """
+        job = self.job()
+        for folder in job.folders if job else []:
+            if folder.path == path:
+                return [item.gif for item in folder.files]
+        return []
+
+    def selected_set(self) -> list[str]:
+        """Return the selected GIFs plus every GIF of a selected folder row.
+
+        Returns:
+            GIF paths, each once, in list order.
+        """
+        result: list[str] = []
+        for iid in self.tree.selection():
+            for gif in self.folder_files(iid[2:]) if iid.startswith("d:") else [iid[2:]]:
+                if gif not in result:
+                    result.append(gif)
+        return result
+
     def selected_folder(self) -> str | None:
         """Return the folder of the first selected row.
 
@@ -466,37 +515,83 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
         self.message.set(text)
         return text
 
-    def reject(self) -> bool:
-        """Run ``shrink --media gif --reject`` for the selected GIFs.
+    def _run_gifs(self, option: str, files: list[str], what: str) -> bool:
+        """Run accept or reject for some GIFs of the chosen job.
+
+        Args:
+            option: ``--accept-gif`` or ``--reject``.
+            files: GIF paths.
+            what: Words for the output pane, e.g. ``3 selected GIF(s)``.
 
         Returns:
             True if the command was started.
         """
-        files = self.selected_files()
-        if not files:
-            self.message.set("select the GIFs to reject (file rows)")
-            return False
         job = self.job()
-        args = ["shrink", *([job.entry.spec.root] if job else []), "--media", "gif"]
+        if job is None or not files:
+            self.message.set("select GIFs or a folder row first")
+            return False
+        if sum(len(os.fsencode(gif)) + len(option) + 2 for gif in files) > self.ARGV_LIMIT:
+            self.message.set(f"{len(files)} GIFs are too many for one command line - use the button for the job")
+            return False
+        args = ["shrink", job.entry.spec.root, "--media", "gif", *self.filters()]
         for gif in files:
-            args += ["--reject", gif]
-        return self.console.run(args, f"mediatools shrink <job folder> --media gif --reject ({len(files)} GIF(s))")
+            args += [option, gif]
+        return self.console.run(args, f"mediatools shrink <job folder> --media gif {option} ({what})")
 
-    def accept_folder(self) -> bool:
-        """Run ``shrink FOLDER --media gif --accept`` (job's ``--min-size``) for the selected folder.
+    def reject(self) -> bool:
+        """*Reject selected*: ``--reject`` for the selected GIFs and the GIFs of selected folder rows.
+
+        Returns:
+            True if the command was started.
+        """
+        files = self.selected_set()
+        return self._run_gifs("--reject", files, f"{len(files)} selected GIF(s)")
+
+    def reject_folder(self) -> bool:
+        """*Reject folder*: ``--reject`` for every GIF of the folder row of the selection.
 
         Returns:
             True if the command was started.
         """
         folder = self.selected_folder()
+        files = self.folder_files(folder) if folder else []
+        return self._run_gifs("--reject", files, f"{len(files)} GIF(s) of one folder")
+
+    def reject_job(self) -> bool:
+        """*Reject job...*: ``--reject-all`` with the job's root and ``--min-size``.
+
+        Returns:
+            True if the command was started.
+        """
         job = self.job()
-        if folder is None or job is None:
-            self.message.set("select a folder")
+        if job is None or not job.reviewable:
+            self.message.set("choose a job with waiting GIFs first")
             return False
-        if os.path.abspath(folder) == os.path.abspath(job.entry.spec.root):
-            self.message.set("this is the job folder: Accept folder takes the whole job")
-        return self.console.run(["shrink", folder, "--media", "gif", "--accept", *self.filters()],
-                                "mediatools shrink <folder> --media gif --accept")
+        return self.console.run(["shrink", job.entry.spec.root, "--media", "gif", "--reject-all",
+                                 *self.filters()], "mediatools shrink <job folder> --media gif --reject-all")
+
+    def accept_selected(self) -> bool:
+        """*Accept selected*: ``--accept-gif`` for the selected GIFs and the GIFs of selected folder rows.
+
+        Returns:
+            True if the command was started.
+        """
+        files = self.selected_set()
+        return self._run_gifs("--accept-gif", files, f"{len(files)} selected GIF(s)")
+
+    def accept_folder(self) -> bool:
+        """*Accept folder*: ``--accept-gif`` for every GIF of the folder row of the selection.
+
+        Only that folder, not its subfolders (they are rows of their own;
+        before 1.28.5 the folder was passed as PATH and its subfolders went
+        with it).
+
+        Returns:
+            True if the command was started.
+        """
+        folder = self.selected_folder()
+        files = self.folder_files(folder) if folder else []
+        return self._run_gifs("--accept-gif", files, f"{len(files)} GIF(s) of one folder")
 
     def accept_job(self) -> bool:
         """Run ``shrink ROOT --media gif --accept`` (with its ``--min-size``) for the chosen job.
@@ -505,7 +600,7 @@ class ReviewPanel:  # pylint: disable=too-many-instance-attributes
             True if the command was started.
         """
         job = self.job()
-        if job is None:
+        if job is None or not job.reviewable:
             self.message.set("choose a job with waiting GIFs first")
             return False
         return self.console.run(["shrink", job.entry.spec.root, "--media", "gif", "--accept",

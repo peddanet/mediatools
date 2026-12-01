@@ -289,7 +289,7 @@ def test_report_convert_commit(tmp_path: Path, capsys: pytest.CaptureFixture) ->
     out = output(capsys)
     assert "plan: 2 GIF file(s)" in out and "3 name(s): 2 deleted, 1 replaced by a link" in out
     assert "1 further name(s)" in out
-    assert "done: 2 name(s) deleted, 1 replaced by a link, 0 file(s) skipped" in out
+    assert "RESULT: 2 of 2 GIF file(s) accepted" in out and "2 name(s) deleted, 1 replaced by a link" in out
     assert not plain.exists() and not (root / "copy/p2.gif").exists() and left.exists() and clear.exists()
     assert GifRecords(str(root / "copy")).all()["p2.gif"]["status"] == "committed"
     assert os.readlink(linked) == "l.mp4" and linked.resolve() == root / "dl2/unit/posts/l.mp4"
@@ -297,7 +297,7 @@ def test_report_convert_commit(tmp_path: Path, capsys: pytest.CaptureFixture) ->
     assert os.stat(root / "own/_flat/own_p.mp4").st_ino == os.stat(root / "own/p.mp4").st_ino
     assert GifRecords(str(root / "own")).all()["p.gif"]["status"] == "committed"
     assert main(["gif", *args, "--commit", "--yes"]) == 0
-    assert "nothing to commit" in output(capsys)
+    assert "nothing to accept" in output(capsys)
 
 
 @needs_svt
@@ -320,14 +320,14 @@ def test_downloaded_again_goes_with_next_commit(tmp_path: Path, capsys: pytest.C
     out = output(capsys)
     assert "1 GIF(s) were downloaded again after --commit" in out and "to convert: 0 GIF file(s)" in out
     assert main(["gif", *args, "--commit", "--yes"]) == 0
-    assert "done: 1 name(s) deleted" in output(capsys) and not gif.exists()
+    assert "1 name(s) deleted" in output(capsys) and not gif.exists()
     gif.write_bytes(data + b"changed")                                    # a different file: new
     assert main(["gif", *args]) == 0
     assert "to convert: 1 GIF file(s)" in output(capsys)
 
 
 def test_commit_skips_changed_and_taken(tmp_path: Path) -> None:
-    """A changed or vanished GIF stays; a taken .mp4 name for a further name keeps the GIF.
+    """A changed or vanished GIF stays; a further name with a taken .mp4 name gets <name>.mp4 (1.28.5).
 
     Args:
         tmp_path: Temporary directory (fixture).
@@ -360,8 +360,12 @@ def test_commit_skips_changed_and_taken(tmp_path: Path) -> None:
     committer.other_names(str(folder), [planned])                         # type: ignore[list-item]
     assert planned["others"] == [str(other)]
     done: list = []
-    assert committer.apply([planned], GifRecords.sha256, done.append)["kept"] == 1      # type: ignore
-    assert gif.exists() and not done
+    result = committer.apply([planned], GifRecords.sha256, done.append)                 # type: ignore
+    assert result["relinked"] == result["renamed"] == 1 and len(done) == 1 and not gif.exists()
+    assert os.stat(folder / "b.gif.mp4").st_ino == os.stat(video).st_ino
+    assert (folder / "b.mp4").read_bytes() == b"other"                    # the other file is untouched
+    gif.write_bytes(b"g" * 100)
+    done.clear()
     assert committer.apply([step(sha256="0")], GifRecords.sha256, done.append)["skipped"] == 1  # type: ignore
     gone = step(names=[{"gif": str(folder / "missing.gif"), "video": str(video), "kind": OriginFinder.PLAIN}])
     assert committer.apply([gone], GifRecords.sha256, done.append)["skipped"] == 1      # type: ignore
@@ -370,7 +374,7 @@ def test_commit_skips_changed_and_taken(tmp_path: Path) -> None:
     mixed = step(names=[{"gif": str(gif), "video": str(video), "kind": OriginFinder.PLAIN},
                         {"gif": str(alien), "video": str(video), "kind": OriginFinder.PLAIN}])
     assert committer.apply([mixed], GifRecords.sha256, done.append)["skipped"] == 1     # type: ignore
-    other.unlink()
+    other.unlink(missing_ok=True)
     os.link(gif, folder / "s.gif")
     os.link(video, folder / "s.mp4")                                      # .mp4 name already the video
     assert committer.apply([step(others=[str(folder / "s.gif")])], GifRecords.sha256,
