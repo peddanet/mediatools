@@ -537,7 +537,9 @@ mediatools shrink ~/Pictures/collection --jobs 2              # two encodes at t
 mediatools shrink ~/Pictures --media gif                       # animated GIFs -> x.mp4 next to them (see gif)
 mediatools shrink ~/Pictures --media gif --accept              # after review: remove the converted GIFs
 mediatools shrink ~/Pictures/unit --media gif --accept         # only the GIFs of one folder tree
+mediatools shrink ~/Pictures --media gif --accept-gif ~/Pictures/unit/x.gif   # accept only this GIF
 mediatools shrink ~/Pictures --media gif --reject ~/Pictures/unit/x.gif   # keep this GIF, delete its video
+mediatools shrink ~/Pictures --media gif --reject-all          # keep every converted GIF, delete the videos
 mediatools shrink                                             # terminal: choose an earlier job
 mediatools attach                                             # (alias: front) watch the background run
 mediatools stop                                               # finish the current file, then end
@@ -560,7 +562,9 @@ mediatools status                                             # running? release
 | `--ext LIST` | `mp4` | extensions to process |
 | `--media` | `video` | `video`: HEVC in place; `gif`: animated GIFs become `x.mp4` next to the GIF (see [gif](#gif)) |
 | `--accept` | off | with `--media gif`: remove the converted GIFs below the given folder (asks first unless `-y`) |
+| `--accept-gif GIF` | none | with `--media gif`: like `--accept`, but only this GIF; PATH is the job folder, a GIF outside it stops the command (exit code 2); repeatable (since 1.28.5) |
 | `--reject GIF` | none | with `--media gif`: keep this converted GIF and delete its video; every name of its data below PATH (give the job folder) is handled; repeatable; asks first unless `-y` (since 1.28.0; a GIF outside PATH stops it since 1.28.4) |
+| `--reject-all` | off | with `--media gif`: `--reject` for every converted GIF below PATH from `--min-size` on (GIFs in folders of a downloader with a `medias` table excluded); asks first unless `-y` (since 1.28.5) |
 | `-y` | off | no confirmation question |
 | `-v` | off | debug logging |
 
@@ -1977,20 +1981,50 @@ names how many GB it reads and logs a progress line every 5 s (since
 1.28.3): `[done/all] X of Y GB checked, Z GB freed, R MB/s, about
 H:MM:SS left - now: <GIF>`; the GIFs are removed one after the other
 while it runs, not at the end. A GIF whose
-data has further names (hard links, e.g. made by `flatten` in `_flat`) gets
-a hard link to the video with `.mp4` instead of `.gif` for each of them;
-otherwise removing the GIF would free nothing. If such a `.mp4` name is
-taken by another file, the GIF stays. mediatools cannot restore removed
+data has further names (hard links, e.g. made by `flatten` in `_flat`, or a
+name with another extension such as `x.webp`) gets each of them replaced by
+a hard link to the video with `.mp4` instead of its extension; otherwise
+removing the GIF would free nothing. If that `.mp4` name belongs to another
+file, the further name becomes `<name>.mp4` (`x.webp.mp4`), then
+`<name>~2.mp4` and so on (since 1.28.5; before, the GIF stayed with a line
+`kept:`); each such case is logged with the new name, and the plan counts
+them before the question. mediatools cannot restore removed
 GIFs - only a backup can (`mediatools sync` never deletes on the target,
 so the GIFs stay there until they are removed by hand).
+
+**What is not done, and why (since 1.28.5).** Before the question the plan
+lists every GIF of the job that accept will **not** remove, counted by
+reason; after the run a block `RESULT` gives the accepted GIFs and the
+freed space, and a block `NOT DONE` the GIFs that stayed, again by reason.
+The report `<state>/reports/accept-not-done_<time>.txt` (mode 600) names
+each of them, one line `reason<TAB>GIF`.
+
+| Reason | Meaning | What to do |
+|---|---|---|
+| `rejected` | rejected in the review | nothing - it stays a GIF |
+| `rejected under another name of the same data - finish it with Reject` | a reject did not reach every name | *Reject* it again |
+| `left alone by design: folder of a downloader with a medias table` | see "Origin of a folder" | nothing |
+| `not converted (taken)`, `(transparent)`, `(small)`, `(larger)`, `(failed)` | the conversion did not make a video | see the status in `--convert` |
+| `not a GIF of this job (gone, or smaller than the job's --min-size)` | a GIF named with `--accept-gif` is not in the job's set | check the path |
+| `GIF gone`, `video missing`, `a name of the GIF or its .mp4 name is gone` | a file was removed after the conversion | *Reject* keeps the GIF; a later `shrink --media gif` does not convert a GIF with a `converted` row again by itself |
+| `GIF changed since conversion (size)` / `(content)` | the GIF is not the file that was converted | as above |
+| `a name of the GIF is no longer the same file`, `an .mp4 name is no longer the converted video` | a name was replaced by another file | look at the folder |
+| `error: ...` | the file system refused (e.g. no permission) | fix the cause, accept again |
 
 **Review (since 1.28.0; by job since 1.28.1).** The GUI window *Jobs >
 Review GIF results...* starts from the shrink jobs. The list on the left
 holds every remembered job (the same as in the job dialog), the most
 recently active first, with the number of GIFs waiting for accept (status
 `converted`). Video jobs, jobs without waiting GIFs and jobs whose folder
-is gone are grey and cannot be chosen; the newest job with waiting GIFs is
-chosen at first. The right side shows the waiting GIFs of the chosen job -
+is gone are grey; the newest job with waiting GIFs is chosen at first.
+Below the lists a text says what the chosen job does - its command line
+and its effect - and what it did so far: its GIF names by status
+(converted and waiting, accepted, rejected, `.mp4` name taken,
+transparent, too small, not smaller, failed) and the GIFs left alone in
+downloader folders. A grey job can be chosen to read this text (since
+1.28.5; before, it could not be chosen and its state was not shown); a
+video job says that its results are final at once and that there is
+nothing to accept or reject. The right side shows the waiting GIFs of the chosen job -
 the GIFs of its set: below its root folder and at least its `--min-size` -
 grouped by folder, with the sizes of GIF and video and what accept does
 there (`delete` or `link`); the job folder itself is shown by its name with
@@ -2009,20 +2043,25 @@ dragged to; a wide content scrolls sideways.
 |---|---|
 | *Play GIF*, *Play video*, *Play both* | open the selected GIFs or their videos with the programs of `[review]` (`gif_viewer`, default `xdg-open`; `video_player`, default `vlc`; *Maintenance > Settings... > Review* lists the programs that declare `image/gif` or `video/mp4`) |
 | *Open folder* | the folder of the selection in the file manager |
-| *Reject* | `shrink --media gif --reject GIF ...` for the selected GIFs |
-| *Accept folder* | `shrink FOLDER --media gif --accept` (with the job's `--min-size`) for the folder of the selection; for the job folder itself this is the whole job |
-| *Accept job...* | `shrink <job folder> --media gif --accept` with the job's `--min-size` |
+| *Accept selected* | `--accept-gif GIF ...` for the selected GIFs and every GIF of a selected folder row (since 1.28.5) |
+| *Accept folder* | `--accept-gif GIF ...` for the GIFs of the folder row of the selection - that folder only, its subfolders are rows of their own (since 1.28.5; before, `--accept` with the folder as PATH, subfolders included) |
+| *Accept job...* | `--accept` for every GIF of the job |
+| *Reject selected* | `--reject GIF ...` for the selected GIFs and every GIF of a selected folder row (before 1.28.5: *Reject*, file rows only) |
+| *Reject folder* | `--reject GIF ...` for the GIFs of the folder row of the selection (since 1.28.5) |
+| *Reject job...* | `--reject-all` for every GIF of the job (since 1.28.5) |
 
-![The review window: the shrink jobs on the left (a video job and a job without waiting GIFs grey), the waiting GIFs of the chosen job per folder on the right; Play GIF, Play video, Play both, Open folder, Reload; Reject, Accept folder, Accept job...; output pane of the commands](img/gui_review.png){width=100%}
+Every button runs `mediatools shrink <job folder> --media gif` with the
+job's `--min-size` and the option named; the job folder as PATH makes sure
+that every name of a GIF's data inside the job is found.
 
-The three commands run in the output pane of the window: they show their
-plan and ask before anything is deleted, refuse while a shrink job runs,
-and the jobs are read again afterwards. A GIF whose data has a further name
-(another extension, e.g. a hard link `x.webp`) whose `.mp4` name is
-already taken by another file is kept by accept, line `kept: ...` with
-its path, and counted as "kept" in the result line; rename or remove that
-file by hand, or reject the GIF. Not every image viewer plays
-animated GIFs; choose one that does.
+![The review window: the shrink jobs on the left (a video job and a job without waiting GIFs grey), the waiting GIFs of the chosen job per folder on the right, below them what the chosen job does and did; Play GIF, Play video, Play both, Open folder, Reload; Accept selected, Accept folder, Accept job...; Reject selected, Reject folder, Reject job...; output pane of the commands](img/gui_review.png){width=100%}
+
+The commands run in the output pane of the window: they show their plan -
+including every GIF that will not be removed and why - and ask before
+anything is deleted, refuse while a shrink job runs, and the jobs are read
+again afterwards. The result block `NOT DONE` and its report file name
+every GIF that stayed (see "What is not done, and why"). Not every image
+viewer plays animated GIFs; choose one that does.
 
 **Reject.** `--reject` keeps the GIF and deletes its video - for every name
 of the data (hard links) below the given folder; the review passes the job
@@ -2497,7 +2536,8 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
-| `test_release_1284.py` | review decides like accept (a rejected name of the same data), reject with the job folder finds names outside `[collection] root`, a partial reject finished, a GIF outside the tree refused, kept GIFs counted apart |
+| `test_release_1285.py` | accept: free `.mp4` name for a further name (`x.webp.mp4`, `~2`), every reason a GIF stays, error reason, plan and result blocks with the report, `--accept-gif` (only the named GIFs, explained misses, outside the tree refused); `--reject-all`; job description and counts by status; review buttons for selection, folder row and job; argument length limit; new options not in the job form |
+| `test_release_1284.py` | review decides like accept (a rejected name of the same data), reject with the job folder finds names outside `[collection] root`, a partial reject finished, a GIF outside the tree refused; a further name with a taken `.mp4` name (since 1.28.5: replaced as `<name>.mp4`) |
 | `test_release_1283.py` | progress line of the accept step (interval, figures, time left, GIF in work) and the heartbeat of the search for further names |
 | `test_release_1282.py` | read-only databases in folders with `%`, `#`, `?` in the path (rows read, downloader recognised, no file created at a cut-off path), an unreadable database reported, columns without stretch |
 | `test_release_1281.py` | review by job: every job listed, results of its own set (root, `--min-size`), video jobs and missing folders grey, choosing, sorting, the job folder by name, accept with the job's filter, the count of the button |

@@ -9066,18 +9066,89 @@ Returns:
 **`commit`**
 
 ~~~text
-commit(self, root: str, items: list[Item], log: logging.Logger, prompt: Prompt) -> int
+commit(
+    self,
+    root: str,
+    items: list[Item],
+    log: logging.Logger,
+    prompt: Prompt,
+    only: list[str] | None = None,
+) -> int
 
 Remove the converted GIFs after a final check.
+
+Before the question the plan names everything that will happen and
+everything that will not, with the reason (since 1.28.5); after the
+run a result block lists the GIFs that stayed by reason, and a report
+file names each of them (``<state>/reports/accept-not-done_*.txt``).
 
 Args:
     root: Tree (searched for further names of the GIFs' data).
     items: Scan result.
     log: Logger.
     prompt: Asks for confirmation.
+    only: Accept only these GIFs (any of their names; since 1.28.5),
+        or None for every converted GIF of the scan.
 
 Returns:
-    0 done or declined, 1 if a GIF could not be removed.
+    0 done or declined, 1 if a GIF could not be removed or a named
+    GIF was not waiting for accept.
+~~~
+
+**`not_waiting`**
+
+~~~text
+not_waiting(item: Item) -> str
+
+Tell why accept does not take a GIF of the scan, if it does not.
+
+Args:
+    item: Scan item.
+
+Returns:
+    Empty for a GIF waiting for accept, else the reason.
+~~~
+
+**`renamed`**
+
+~~~text
+renamed(steps: list[Step]) -> int
+
+Count the further names that will get another name than ``x.mp4``.
+
+Args:
+    steps: Steps with ``others``.
+
+Returns:
+    Their number (as far as the files tell before the run).
+~~~
+
+**`explain`**
+
+~~~text
+explain(title: str, missed: list[tuple[str, str]], log: logging.Logger) -> None
+
+Log the GIFs that stay, counted by reason.
+
+Args:
+    title: Heading of the block.
+    missed: GIF and reason.
+    log: Logger.
+~~~
+
+**`not_done`**
+
+~~~text
+not_done(self, missed: list[tuple[str, str]], log: logging.Logger) -> str
+
+Report the GIFs that stayed: counts in the log, every GIF in a file.
+
+Args:
+    missed: GIF and reason.
+    log: Logger.
+
+Returns:
+    Path of the report, or an empty text if every GIF was accepted.
 ~~~
 
 ### `Item` (`mediatools.gifs.command`) {.unnumbered}
@@ -9200,8 +9271,12 @@ Second stage of ``mediatools gif``: the GIFs go.
 Before anything is removed each GIF is checked again: it must still be
 the file that was converted (same size and SHA-256) and its video must
 exist. Further names of the same data (hard links, e.g. made by
-``flatten``) get a hard link to the video with ``.mp4`` instead of
-``.gif``; otherwise removing the GIF would free nothing.
+``flatten``) are replaced by a hard link to the video with ``.mp4``
+instead of their extension; otherwise removing the GIF would free
+nothing. If that ``.mp4`` name belongs to another file, the further name
+gets the free name ``<name>.mp4`` (e.g. ``x.webp.mp4``), then
+``<name>~2.mp4`` and so on (:meth:`video_target`, since 1.28.5; before,
+the GIF was kept).
 
 In folders of a downloader with ``campaign`` tables the GIF becomes a symbolic link
 ``x.gif -> x.mp4``: a downloader that looks for ``x.gif`` finds a file
@@ -9251,18 +9326,43 @@ Args:
     steps: Steps.
 ~~~
 
+**`video_target`**
+
+~~~text
+video_target(other: str, video: tuple[int, int]) -> tuple[str, bool]
+
+Choose the ``.mp4`` name a further name of a GIF's data becomes.
+
+Args:
+    other: The further name.
+    video: Device and inode of the video.
+
+Returns:
+    The name and whether it differs from the plain ``x.mp4``: ``x.mp4``
+    if it is free or already the video, else the first free (or
+    video) name of ``x.webp.mp4``, ``x.webp~2.mp4``, ``x.webp~3.mp4`` ...
+
+Raises:
+    FileExistsError: None of the 1000 names is free.
+~~~
+
 **`_relink`**
 
 ~~~text
-_relink(self, step: Step) -> bool
+_relink(self, step: Step) -> list[tuple[str, str]]
 
-Point the further names of a GIF's data at the video.
+Replace the further names of a GIF's data by names of the video.
 
 Args:
     step: Step with ``others``.
 
 Returns:
-    True if every further name was replaced.
+    The further names that got another name than ``x.mp4``, with that name.
+
+Raises:
+    OSError: A name could not be linked or removed (the GIF stays;
+        names replaced before stay replaced - they point at the
+        checked video).
 ~~~
 
 **`apply`**
@@ -9274,6 +9374,7 @@ apply(
     digest: Callable[[str], str],
     done: Callable[[Step], None],
     progress: CommitProgress | None = None,
+    missed: Callable[[str, str], None] | None = None,
 ) -> dict[str, int]
 
 Remove the GIFs of the steps that still match.
@@ -9283,19 +9384,37 @@ Args:
     digest: Function path -> SHA-256 (the GIF is read once more).
     done: Called with every step whose GIF was removed.
     progress: Logs where the run stands (since 1.28.3), or None.
+    missed: Called with the GIF and the reason for every GIF that
+        stays (since 1.28.5), or None.
 
 Returns:
-    Counts ``removed``, ``linked``, ``skipped`` (changed or video
-    missing), ``kept`` (a further name cannot get its ``.mp4`` name,
-    since 1.28.4), ``error`` and ``freed`` (bytes).
+    Counts ``removed``, ``linked``, ``relinked`` (further names
+    replaced), ``renamed`` (of them under another name than
+    ``x.mp4``, since 1.28.5), ``skipped`` (see :meth:`check`),
+    ``error`` and ``freed`` (bytes).
 ~~~
 
 **`unchanged`**
 
 ~~~text
-unchanged(step: Step, digest: Callable[[str], str]) -> bool
+unchanged(cls, step: Step, digest: Callable[[str], str]) -> bool
 
 Check that a GIF file is still the one that was converted.
+
+Args:
+    step: Step.
+    digest: Function path -> SHA-256.
+
+Returns:
+    True if the step may run (:meth:`check` found nothing).
+~~~
+
+**`check`**
+
+~~~text
+check(step: Step, digest: Callable[[str], str]) -> str
+
+Tell why a GIF file may not be removed, if it may not.
 
 Every name must still be a regular file of the same data, every
 ``.mp4`` name a name of the same video, and the data must have the
@@ -9306,7 +9425,8 @@ Args:
     digest: Function path -> SHA-256.
 
 Returns:
-    True if the step may run.
+    Empty if the step may run, else the reason (since 1.28.5; before,
+    only "changed or video missing").
 ~~~
 
 ### `Step` (`mediatools.gifs.committer`) {.unnumbered}
@@ -9832,6 +9952,41 @@ Returns:
     True for a regular file of the recorded size (or a missing one).
 ~~~
 
+**`everything`**
+
+~~~text
+everything(self, root: str, job: str, min_size: int) -> list[Item]
+
+List every GIF of a job that a reject would take.
+
+Args:
+    root: Tree to scan (the collection, or the job folder above it).
+    job: Job folder: GIFs with a name below it count.
+    min_size: Smallest GIF size of the job in bytes.
+
+Returns:
+    The scan items with a name below the job folder that are
+    ``converted`` or rejected in part; GIFs in folders of a
+    downloader with a ``medias`` table are left out, as in the review.
+~~~
+
+**`reject_all`**
+
+~~~text
+reject_all(self, root: str, job: str, min_size: int, prompt: Prompt) -> int
+
+Reject every converted GIF of a job (``--reject-all``, since 1.28.5).
+
+Args:
+    root: Tree searched for every name of the GIFs' data.
+    job: Job folder.
+    min_size: Smallest GIF size of the job in bytes.
+    prompt: Asks before anything is deleted.
+
+Returns:
+    Exit code of :meth:`reject`.
+~~~
+
 **`reject`**
 
 ~~~text
@@ -9850,6 +10005,23 @@ Returns:
     (nothing is changed then; since 1.28.4).
 ~~~
 
+**`apply`**
+
+~~~text
+apply(self, items: list[Item], unknown: list[str], prompt: Prompt) -> int
+
+Show the plan, ask, then reject the GIFs.
+
+Args:
+    items: Scan items to reject.
+    unknown: Named paths that are no such GIF (reported, counted as not changed).
+    prompt: Asks before anything is deleted.
+
+Returns:
+    0 done or declined, 1 if a path was not a converted GIF or a
+    video could not be deleted.
+~~~
+
 ### `JobResults` (`mediatools.gifs.reviewjobs`) {.unnumbered}
 
 ~~~text
@@ -9861,6 +10033,20 @@ Attributes:
     left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
     note: Why the job cannot be reviewed (``video job``, ``folder missing``), or empty.
     unreadable: Folders whose database could not be read (since 1.28.2).
+    counts: GIF names of the job by status (since 1.28.5; empty until loaded).
+    loaded: True once the results were read.
+~~~
+
+**`describe`**
+
+~~~text
+describe(self) -> str
+
+Explain what the job does and what it did so far (since 1.28.5).
+
+Returns:
+    Some lines: command, effect, and - for a loaded GIF job - its
+    GIF names by status.
 ~~~
 
 **`gif`**
@@ -9897,6 +10083,8 @@ __init__(
     left_alone: int = 0,
     note: str = '',
     unreadable: list[str] = <factory>,
+    counts: Counter = <factory>,
+    loaded: bool = False,
 ) -> None
 
 Initialize self.  See help(type(self)) for accurate signature.
@@ -10152,6 +10340,9 @@ Attributes:
     left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
     unreadable: Folders whose database could not be read (since
         1.28.2: listed and reported instead of ending the whole load).
+    counts: Rows of the job's set by status (``converted``,
+        ``committed``, ``rejected``, ``taken`` ...; each file name
+        counts; since 1.28.5) - what the job did so far.
     HEARTBEAT: Seconds between two calls of the heartbeat.
 ~~~
 
@@ -17960,14 +18151,22 @@ chosen job - its root and its smallest GIF size - per folder; a click on
 a column heading sorts the folders by it. The jobs are read in a thread
 of its own (:class:`ReviewJobs`) with a heartbeat in the summary line.
 
+Below the lists a text says what the chosen job does and what it did
+so far (its GIF names by status); a grey job can be chosen to read it
+(since 1.28.5).
+
 *Play GIF* and *Play video* start the programs of ``[review]``
 (default ``xdg-open`` and ``vlc``), *Play both* starts both, *Open
-folder* the file manager. *Reject*, *Accept folder* and *Accept job...*
-run the command line in the output pane below (``mediatools shrink ...
---media gif --reject GIF`` / ``--accept`` with the job's root or the
-folder and the job's ``--min-size``): it shows the plan, asks before
-anything is deleted, refuses while a shrink runs, and the jobs are read
-again when it ends.
+folder* the file manager. Accept and Reject each act on three sets
+(since 1.28.5): *selected* - the selected GIFs plus every GIF of a
+selected folder row; *folder* - the GIFs of the folder row of the
+selection (that folder only, not its subfolders); *job* - every GIF of
+the job. They run the command line in the output pane below
+(``mediatools shrink <job folder> --media gif`` with ``--accept-gif GIF``
+..., ``--accept``, ``--reject GIF`` ... or ``--reject-all``, and the
+job's ``--min-size``): it shows the plan with everything that will not
+happen and why, asks before anything is deleted, refuses while a
+shrink runs, and the jobs are read again when it ends.
 
 Attributes:
     frame: Container of the widgets (place it in the parent).
@@ -18183,6 +18382,31 @@ Returns:
     GIF paths.
 ~~~
 
+**`folder_files`**
+
+~~~text
+folder_files(self, path: str) -> list[str]
+
+Return every GIF the list shows in one folder row.
+
+Args:
+    path: The folder.
+
+Returns:
+    GIF paths (waiting and rejected in part).
+~~~
+
+**`selected_set`**
+
+~~~text
+selected_set(self) -> list[str]
+
+Return the selected GIFs plus every GIF of a selected folder row.
+
+Returns:
+    GIF paths, each once, in list order.
+~~~
+
 **`selected_folder`**
 
 ~~~text
@@ -18265,12 +18489,61 @@ Returns:
     Message of the opener.
 ~~~
 
+**`_run_gifs`**
+
+~~~text
+_run_gifs(self, option: str, files: list[str], what: str) -> bool
+
+Run accept or reject for some GIFs of the chosen job.
+
+Args:
+    option: ``--accept-gif`` or ``--reject``.
+    files: GIF paths.
+    what: Words for the output pane, e.g. ``3 selected GIF(s)``.
+
+Returns:
+    True if the command was started.
+~~~
+
 **`reject`**
 
 ~~~text
 reject(self) -> bool
 
-Run ``shrink --media gif --reject`` for the selected GIFs.
+*Reject selected*: ``--reject`` for the selected GIFs and the GIFs of selected folder rows.
+
+Returns:
+    True if the command was started.
+~~~
+
+**`reject_folder`**
+
+~~~text
+reject_folder(self) -> bool
+
+*Reject folder*: ``--reject`` for every GIF of the folder row of the selection.
+
+Returns:
+    True if the command was started.
+~~~
+
+**`reject_job`**
+
+~~~text
+reject_job(self) -> bool
+
+*Reject job...*: ``--reject-all`` with the job's root and ``--min-size``.
+
+Returns:
+    True if the command was started.
+~~~
+
+**`accept_selected`**
+
+~~~text
+accept_selected(self) -> bool
+
+*Accept selected*: ``--accept-gif`` for the selected GIFs and the GIFs of selected folder rows.
 
 Returns:
     True if the command was started.
@@ -18281,7 +18554,11 @@ Returns:
 ~~~text
 accept_folder(self) -> bool
 
-Run ``shrink FOLDER --media gif --accept`` (job's ``--min-size``) for the selected folder.
+*Accept folder*: ``--accept-gif`` for every GIF of the folder row of the selection.
+
+Only that folder, not its subfolders (they are rows of their own;
+before 1.28.5 the folder was passed as PATH and its subfolders went
+with it).
 
 Returns:
     True if the command was started.

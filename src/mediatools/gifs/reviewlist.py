@@ -5,6 +5,7 @@ import os
 import sqlite3
 import stat
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -91,6 +92,9 @@ class ReviewList:
         left_alone: Converted GIFs in folders that ``--accept`` leaves alone.
         unreadable: Folders whose database could not be read (since
             1.28.2: listed and reported instead of ending the whole load).
+        counts: Rows of the job's set by status (``converted``,
+            ``committed``, ``rejected``, ``taken`` ...; each file name
+            counts; since 1.28.5) - what the job did so far.
         HEARTBEAT: Seconds between two calls of the heartbeat.
     """
 
@@ -109,6 +113,7 @@ class ReviewList:
         self.min_size = min_size
         self.left_alone = 0
         self.unreadable: list[str] = []
+        self.counts: Counter = Counter()
 
     def load(self, heartbeat: Callable[[int], None] | None = None) -> list[ReviewFolder]:
         """Walk the collection and read every folder database.
@@ -126,6 +131,7 @@ class ReviewList:
         result: list[ReviewFolder] = []
         self.left_alone = 0
         self.unreadable = []
+        self.counts = Counter()
         last, looked = time.monotonic(), 0
         for folder, _dirs, names in TreeWalker().walk(self.root):
             looked += 1
@@ -139,6 +145,7 @@ class ReviewList:
             except sqlite3.Error:
                 self.unreadable.append(folder)
                 continue
+            self.counts.update(row["status"] for row in every if (row["size"] or 0) >= self.min_size)
             rejected |= self.keys(folder, [row for row in every if row["status"] == "rejected"])
             rows = [row for row in every if row["status"] == "converted" and (row["size"] or 0) >= self.min_size]
             if not rows:

@@ -156,7 +156,9 @@ def test_panel_jobs_and_results(root: tk.Tk, tmp_path: Path) -> None:
     labels = {iid: panel.tree.item(iid, "text") for iid in panel.tree.get_children()}
     assert labels == {"d:" + str(big): "pics  (job folder)", "d:" + str(big / "sub"): "sub"}
     assert not panel.choose(video_job.key) and "video job" in panel.message.get()
-    assert panel.chosen == gif_job.key and panel.joblist.selection() == (gif_job.key,)
+    assert panel.chosen == video_job.key and "Video job: replaces each video" in panel.about.get() \
+        and not panel.tree.get_children() and not panel.accept_job()     # since 1.28.5: chosen, explained
+    assert panel.choose(gif_job.key) and "--media gif --min-size 1K" in panel.about.get()
     assert panel.sort("gif") == "gif" and panel.order == ("gif", True)
     assert panel.tree.get_children()[0] == "d:" + str(big)
     panel.sort("gif")
@@ -170,11 +172,11 @@ def test_panel_jobs_and_results(root: tk.Tk, tmp_path: Path) -> None:
     assert panel.open_folder() == "opened " + str(big / "sub")
     assert panel.reject() and panel.accept_folder() and panel.accept_job()
     panel.tree.selection_set("f:" + str(first))
-    assert panel.accept_folder() and panel.message.get().startswith("this is the job folder")
-    assert console.runs == [["shrink", str(big), "--media", "gif", "--reject", str(second)],
-                            ["shrink", str(big / "sub"), "--media", "gif", "--accept", "--min-size", "1K"],
+    assert panel.accept_folder()                       # since 1.28.5: the GIFs of that folder row only
+    assert console.runs == [["shrink", str(big), "--media", "gif", "--min-size", "1K", "--reject", str(second)],
+                            ["shrink", str(big), "--media", "gif", "--min-size", "1K", "--accept-gif", str(second)],
                             ["shrink", str(big), "--media", "gif", "--accept", "--min-size", "1K"],
-                            ["shrink", str(big), "--media", "gif", "--accept", "--min-size", "1K"]]
+                            ["shrink", str(big), "--media", "gif", "--min-size", "1K", "--accept-gif", str(first)]]
     panel.choose(small.key)
     assert not panel.filters() and panel.show([], 3) == 0 and "3 more in downloader" in panel.message.get()
     assert ReviewPanel.size(2_500_000_000) == "2.5 GB"

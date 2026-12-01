@@ -10,8 +10,8 @@ flowchart TD
   V -->|"yes"| M["rename to x.mp4, status converted, GIF stays"]
   M -->|"review: --reject"| RJ["x.mp4 deleted, status rejected, GIF stays, not converted again"]
   C -->|"--commit"| K{"GIF unchanged? size + SHA-256, video present"}
-  K -->|"no"| S["skipped, GIF stays"]
-  K -->|"yes"| L["further names of the data, e.g. _flat: .mp4 hard link to the video"]
+  K -->|"no"| S["not removed, GIF stays; reason in NOT DONE and in the report"]
+  K -->|"yes"| L["further names of the data, e.g. _flat or x.webp: replaced by an .mp4 hard link to the video (x.webp.mp4 if x.mp4 is another file)"]
   L --> O{"origin"}
   O -->|"campaign database"| SL["x.gif becomes a symbolic link to x.mp4"]
   O -->|"none"| D["x.gif deleted"]

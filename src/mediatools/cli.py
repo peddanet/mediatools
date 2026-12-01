@@ -502,9 +502,9 @@ class Cli:
         config = Config()
         root = self._dir(config.require_path("collection", "root", args.path))
         self._need("ffmpeg", "ffprobe")
-        if args.reject:
+        if args.reject or args.reject_all:
             return GifShrinker.reject(self._dir, root, args)
-        if args.accept:
+        if args.accept or args.accept_gif:
             return GifShrinker.accept(self._dir, root, args)
         mode = "keep shrunk copies" if args.keep_copies else "REPLACE the originals"
         run = RunLog("shrink", args.verbose, continue_path=args.continue_log)

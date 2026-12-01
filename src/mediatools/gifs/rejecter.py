@@ -7,6 +7,7 @@ import stat
 
 from mediatools.core.prompt import Prompt
 from mediatools.gifs.command import GifCommand, Item
+from mediatools.gifs.origin import OriginFinder
 from mediatools.gifs.records import GifRecords
 
 
@@ -99,6 +100,46 @@ class GifRejecter:
         self.log.warning("left alone (not the recorded video): %s", path)
         return False
 
+    def everything(self, root: str, job: str, min_size: int) -> list[Item]:
+        """List every GIF of a job that a reject would take.
+
+        Args:
+            root: Tree to scan (the collection, or the job folder above it).
+            job: Job folder: GIFs with a name below it count.
+            min_size: Smallest GIF size of the job in bytes.
+
+        Returns:
+            The scan items with a name below the job folder that are
+            ``converted`` or rejected in part; GIFs in folders of a
+            downloader with a ``medias`` table are left out, as in the review.
+        """
+        base = os.path.abspath(job)
+        result = []
+        for item in self.command.scan(root, min_size, self.log):
+            if item["kind"] == OriginFinder.MEDIAS:
+                continue
+            inside = [n["path"] for n in item["names"] if os.path.commonpath([base, n["path"]]) == base]
+            status = (item["row"] or {}).get("status")
+            unfinished = status == "rejected" and any((n["row"] or {}).get("status") == "converted"
+                                                      for n in item["names"])
+            if inside and (status == "converted" or unfinished):
+                result.append(item)
+        return result
+
+    def reject_all(self, root: str, job: str, min_size: int, prompt: Prompt) -> int:
+        """Reject every converted GIF of a job (``--reject-all``, since 1.28.5).
+
+        Args:
+            root: Tree searched for every name of the GIFs' data.
+            job: Job folder.
+            min_size: Smallest GIF size of the job in bytes.
+            prompt: Asks before anything is deleted.
+
+        Returns:
+            Exit code of :meth:`reject`.
+        """
+        return self.apply(self.everything(root, job, min_size), [], prompt)
+
     def reject(self, root: str, paths: list[str], prompt: Prompt) -> int:
         """Reject GIFs: delete their videos, mark them ``rejected``.
 
@@ -118,6 +159,20 @@ class GifRejecter:
                 self.log.error("outside the searched tree %s - give the job folder as PATH: %s", root, path)
             return 2
         items, unknown = self.items(root, paths)
+        return self.apply(items, unknown, prompt)
+
+    def apply(self, items: list[Item], unknown: list[str], prompt: Prompt) -> int:
+        """Show the plan, ask, then reject the GIFs.
+
+        Args:
+            items: Scan items to reject.
+            unknown: Named paths that are no such GIF (reported, counted as not changed).
+            prompt: Asks before anything is deleted.
+
+        Returns:
+            0 done or declined, 1 if a path was not a converted GIF or a
+            video could not be deleted.
+        """
         for path in unknown:
             self.log.error("not a converted GIF waiting for --accept: %s", path)
         if not items:
