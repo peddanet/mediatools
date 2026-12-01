@@ -85,6 +85,10 @@ source =
 disk =
 # Directory on the disk that holds the snapshots (relative to disk).
 root = rsnapshot
+# Permanent base on the disk: an existing copy of the source that every
+# run links unchanged files to (set by "mediatools snapshot base PATH";
+# empty: none). mediatools never writes, renames or deletes it.
+base =
 # Number of snapshots kept per level. alpha: every run; beta: weekly;
 # gamma: monthly; delta: yearly.
 retain_alpha = 7

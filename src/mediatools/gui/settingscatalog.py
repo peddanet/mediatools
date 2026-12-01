@@ -61,6 +61,8 @@ class SettingsCatalog:
                          "ext4 or btrfs"),
             SettingField("snapshot", "root", "Snapshot folder on the disk", "relative",
                          "relative to the disk", empty=False),
+            SettingField("snapshot", "base", "Permanent base on the disk", "fixed",
+                         "set by Jobs > snapshot... (Set base)"),
             SettingField("snapshot", "retain_alpha", "Keep: every run", "integer",
                          minimum=1, empty=False),
             SettingField("snapshot", "retain_beta", "Keep: weekly", "integer",

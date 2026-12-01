@@ -2230,12 +2230,16 @@ Fixed rsnapshot settings and why:
 
 ~~~bash
 mediatools snapshot check              # read-only: config, disk, tools, probe
-mediatools snapshot adopt DIR_ON_DISK  # once: existing copy = first snapshot
+mediatools snapshot base DIR_ON_DISK   # once: existing copy = permanent base, untouched
+mediatools snapshot adopt DIR_ON_DISK  # or: existing copy renamed into the first snapshot
 mediatools snapshot init               # or: empty start, first run copies all
 mediatools snapshot run --dry-run      # probe only, removals listed in reports/
 mediatools snapshot run                # probe, confirm, sync, rotate
 mediatools snapshot run -y             # no questions; aborts instead of asking
 mediatools snapshot status             # snapshots, free space, last rotations
+mediatools snapshot list               # the states, one tab-separated line each
+mediatools snapshot restore STATE [PATH] [--target DIR] [--update] [--delete] [--dry-run]
+mediatools snapshot ask                # for ~/.bashrc: offer a run if the disk is there
 mediatools snapshot install-trigger    # systemd user unit, started on mount
 ~~~
 
@@ -2267,6 +2271,91 @@ becomes the first snapshot without copying any data:
 
 `stand0` must be a copy, not a renamed `alpha.0`: the next run links
 against `alpha.0`; without it, rsync would copy the whole source again.
+
+## Keeping an existing copy untouched as base (base)
+
+`base` is the alternative to `adopt` when the existing copy must not be
+touched at all - for example because it holds the originals of files that
+were shrunk since. Nothing on the disk is renamed, moved or copied, and
+mediatools never writes into the base:
+
+1. **Checks** -- disk mounted and of a suitable type, the folder on the same
+   file system as the disk, not inside the snapshot root, not overlapping
+   the source. The snapshot root may lie inside the base: on an encrypted
+   folder (fscrypt) hard links work only within one folder tree, so both
+   live in it.
+2. **Probe** -- `rsync -aHn --delete --stats` from the source to the base,
+   read-only. It prints how much the first run will write and writes the
+   list of files that are only in the base to `reports/`.
+3. **Question** -- up to 25 % of difference: `Use it as permanent base?
+   [Y/n]`. Above 25 %: a warning (expected when the source was changed on
+   purpose, e.g. shrunk files; otherwise a wrong folder) and `Use it as base
+   anyway? [y/N]`. With `-y` such a base is refused unless
+   `--accept-divergence` is given.
+4. **Stored** -- `[snapshot] base = FOLDER` in the INI file; the snapshot
+   root is created if missing.
+
+From then on every run gives rsync the base as second `--link-dest`
+(through the symbolic link `<root>/.base/localhost/<source path>`): a file
+unchanged since the base becomes a hard link to it, a changed file is
+written new. The first run on a base skips the deletion limit - files that
+exist only in the base are not removed anywhere, they stay in the base.
+`snapshot status`, `list`, `restore` and the window list the base as state
+`base`, after all snapshots.
+
+~~~bash
+mediatools config --set snapshot.source=~ --set snapshot.disk=/media/USER/BACKUP --set snapshot.root=home/rsnapshot
+mediatools snapshot base /media/USER/BACKUP/home
+mediatools snapshot run
+~~~
+
+## Restoring files (restore)
+
+`restore STATE [PATH]` copies a state - `base`, `alpha.0`, `stand0`, ... (see
+`snapshot list`) - or one file or folder of it back with `rsync -aH`; hard
+links stay hard links, the disk is only read. `PATH` is relative to the
+source; without it the whole source is restored.
+
+| Option | Effect |
+|---|---|
+| `--target DIR` | the files go below `DIR` instead of the source (same relative paths) |
+| `--update` | files that are newer in the target are kept |
+| `--dry-run` | only lists what would be copied |
+| `--delete` | removes in the target what the state does not contain - asked first (`-y` answers yes); for the whole source the exclude patterns protect excluded files such as caches |
+
+~~~bash
+mediatools snapshot restore alpha.0 Documents --dry-run
+mediatools snapshot restore base Pictures/2025 --target ~/Downloads/restored --update
+~~~
+
+## Question at the start of a shell (ask)
+
+~~~bash
+echo 'mediatools snapshot ask' >> ~/.bashrc
+~~~
+
+`snapshot ask` prints one line and ends when the disk is not attached, no
+snapshot root exists yet or a run is in progress (rsnapshot's lock file).
+Otherwise it shows the time of the newest snapshot and asks `Start a
+snapshot run? [y/N]`; yes runs `snapshot run` without a second question.
+Without a terminal (scripts, `ssh host cmd`) or without `[snapshot]`
+settings it prints nothing; it writes a log file only when a run starts.
+
+## The snapshot window
+
+![The snapshot window: the states with kind and time, Run snapshot with dry run, Check, Set base..., Open; the restore form; output pane](img/gui_snapshot.png){width=100%}
+
+*Jobs > snapshot...* lists the states read from the disk (newest first, the
+base last); it reads them again when the window opens, on *Refresh* and
+after every command. *Run snapshot* (with *dry run*: probe only), *Check*
+and *Set base...* (a folder chosen on the disk) start the command lines
+above in the output pane; their questions appear as dialogs. *Open* (or a
+double click) shows the selected state in the file manager. The restore
+form builds `snapshot restore` from the selected state: path inside the
+source (*Choose...* picks a folder in the state), *dry run* and *keep newer
+files* are on by default, *remove what the state lacks* asks before it
+removes anything, *to another folder* (default `~/Downloads/restored/<state>`)
+restores next to the source instead of over it.
 
 ## Runs and levels
 
@@ -2324,7 +2413,7 @@ the same.
 |---|---|
 | main window | state of the running shrink (`status`), progress lines and bar, space of the session and in total, *Stop after current file*, *Abort now*, *Reload*, *Open log*; the queue in the order of processing (running job first) with *Continue*, *Stop, then next*, *Add*, *Change*, *Remove*, *Up*, *Down*; log end; output pane - every part resizable. A run started in a terminal is shown as well |
 | *New job...*, menu *Jobs* > *Shrink videos...* (Ctrl+N), *Shrink GIFs...* | the job dialog: all jobs so far and the shrink form, `--media` set to videos or GIFs; *Add*/*Change* of the queue open it as well |
-| menu *Jobs* | *Review GIF results...* (by job; see [gif](#gif); also the button *Review N GIFs...* next to *New job...* while GIFs wait, since 1.28.0); triage, broken, flatten, sync, duplicates, gif, snapshot - each a form in a window of its own |
+| menu *Jobs* | *Review GIF results...* (by job; see [gif](#gif); also the button *Review N GIFs...* next to *New job...* while GIFs wait, since 1.28.0); triage, broken, flatten, sync, duplicates, gif - each a form in a window of its own; snapshot - a window with the states on the disk, runs and restore (since 1.29.0, see [snapshot](#snapshot)) |
 | menu *Reports* | progress, estimate (forms), savings (freed space per session or per day, newest first, and the total) |
 | menu *Maintenance* | *Settings...* (Ctrl+,; see below), *Check databases...* (db-check), *Rename databases...* (rename-db), *Log and report files...* (`logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten), *Update...*, *Add to application menu*, *Remove from application menu* (both in the menu *mediatools* before 1.27.0) |
 

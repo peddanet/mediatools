@@ -1,5 +1,46 @@
 classDiagram
   direction LR
+  class SnapshotCommand {
+    +run(args)
+    +logged(args, settings, logger)
+    +ask(args)
+    +install_trigger(settings, logger)
+  }
+  class SnapshotEntry {
+    +name
+    +kind
+    +when
+    +path
+    +line()
+    +init(name, kind, when, path)
+  }
+  class SnapshotListing {
+    +settings
+    +init(settings)
+    -_when(path)
+    +entries()
+    +find(name)
+  }
+  class RestoreRequest {
+    +name
+    +part
+    +target
+    +update
+    +delete
+    +dry_run
+    +init(name, part, target, update, delete, dry_run)
+  }
+  class SnapshotRestorer {
+    +settings
+    +log
+    +prompt
+    +listing
+    +rsync
+    +init(settings, logger, prompt, listing, rsync)
+    +clean_part(part)
+    +command(request, origin, destination)
+    +restore(request)
+  }
   class RsnapshotConf {
     +settings
     +path
@@ -27,9 +68,12 @@ classDiagram
     +retain
     +exclude
     +max_deletions
+    +base
     +from_config(config)
     +mirror(base)
-    +init(source, disk, root, retain, exclude, max_deletions)
+    +base_links()
+    +base_anchor()
+    +init(source, disk, root, retain, exclude, max_deletions, base)
   }
   class Snapshotter {
     +settings
@@ -55,12 +99,21 @@ classDiagram
     +adopt(existing, keep_stand0)
     -_adoptable(existing)
     -_matches(existing)
-    +run(dry_run, now)
+    +run(dry_run, now, confirmed)
     -_root_ready()
     -_probe_acceptable()
+    -_space_ok(result)
+    -_outside_root(paths)
+    -_base_link()
+    +set_base(existing, accept_divergence)
+    +config_set(key, value)
+    -_base_location(existing)
+    -_outside_root_of(base, paths)
     -_sync_and_rotate(now)
     -_inode(name)
     +status()
+    +running_pid()
+    +ask_ready()
   }
   class SyncProbe {
     +settings
@@ -81,11 +134,23 @@ classDiagram
     +render()
     +install()
   }
+  SnapshotCommand ..> RestoreRequest
+  SnapshotCommand ..> SnapshotListing
+  SnapshotCommand ..> SnapshotRestorer
+  SnapshotCommand ..> SnapshotSettings
+  SnapshotCommand ..> Snapshotter
+  SnapshotCommand ..> SystemdTrigger
+  SnapshotListing ..> SnapshotEntry
+  SnapshotListing --> SnapshotSettings
+  SnapshotRestorer ..> RestoreRequest
+  SnapshotRestorer --> SnapshotListing
+  SnapshotRestorer --> SnapshotSettings
   RsnapshotConf --> SnapshotSettings
   LevelSchedule --> SnapshotSettings
   SnapshotSettings ..> Snapshotter
   Snapshotter --> LevelSchedule
   Snapshotter --> RsnapshotConf
+  Snapshotter --> SnapshotListing
   Snapshotter --> SnapshotSettings
   Snapshotter --> SyncProbe
   SyncProbe --> SnapshotSettings

@@ -498,7 +498,7 @@ Returns:
 **`cmd_snapshot`**
 
 ~~~text
-cmd_snapshot(self, args: argparse.Namespace) -> int
+cmd_snapshot(args: argparse.Namespace) -> int
 
 Run ``mediatools snapshot <action>``.
 
@@ -507,24 +507,6 @@ Args:
 
 Returns:
     Exit code of the action.
-
-Raises:
-    SystemExit: If ``adopt`` is called without a directory.
-~~~
-
-**`_install_trigger`**
-
-~~~text
-_install_trigger(settings: SnapshotSettings, logger) -> int
-
-Install the systemd user unit after checking the mount unit.
-
-Args:
-    settings: Validated snapshot settings.
-    logger: :class:`logging.Logger`.
-
-Returns:
-    0 on success, 1 if the disk's mount unit is not known.
 ~~~
 
 ## `mediatools.core`
@@ -14477,6 +14459,376 @@ Returns:
 
 ## `mediatools.snapshot`
 
+### `SnapshotCommand` (`mediatools.snapshot.command`) {.unnumbered}
+
+~~~text
+Runs one action of the ``snapshot`` subcommand.
+
+``ask`` and ``list`` write no log file; every other action logs to
+``<state>/logs/snapshot_*.log``.
+~~~
+
+**`run`**
+
+~~~text
+run(self, args: argparse.Namespace) -> int
+
+Run the action.
+
+Args:
+    args: Parsed arguments.
+
+Returns:
+    Exit code of the action.
+
+Raises:
+    SystemExit: If an action that needs a path or state gets none.
+~~~
+
+**`logged`**
+
+~~~text
+logged(
+    self,
+    args: argparse.Namespace,
+    settings: SnapshotSettings,
+    logger: logging.Logger,
+) -> int
+
+Run an action that writes a log.
+
+Args:
+    args: Parsed arguments.
+    settings: Validated settings.
+    logger: :class:`logging.Logger`.
+
+Returns:
+    Exit code of the action.
+~~~
+
+**`ask`**
+
+~~~text
+ask(args: argparse.Namespace) -> int
+
+Offer a snapshot run at the start of an interactive shell.
+
+Silent if the standard input is no terminal or ``[snapshot]`` is not
+configured; no log file is written unless a run starts.
+
+Args:
+    args: Parsed arguments.
+
+Returns:
+    0, or the exit code of the run.
+~~~
+
+**`install_trigger`**
+
+~~~text
+install_trigger(settings: SnapshotSettings, logger: logging.Logger) -> int
+
+Install the systemd user unit after checking the mount unit.
+
+Args:
+    settings: Validated snapshot settings.
+    logger: :class:`logging.Logger`.
+
+Returns:
+    0 on success, 1 if the disk's mount unit is not known.
+~~~
+
+### `SnapshotEntry` (`mediatools.snapshot.entry`) {.unnumbered}
+
+~~~text
+A state that can be listed, opened and restored.
+
+Attributes:
+    name: ``base``, a snapshot such as ``alpha.0`` or ``stand0``, or ``.sync``.
+    kind: ``base`` (permanent, never rotated), ``snapshot`` or ``sync``
+        (copy of the newest run that is not rotated yet).
+    when: Modification time of the state's folder.
+    path: Folder that holds the source's files in this state.
+~~~
+
+**`line`**
+
+~~~text
+line(self) -> str
+
+Format the entry for ``snapshot list`` (tab separated).
+
+Returns:
+    ``name<TAB>kind<TAB>YYYY-MM-DD HH:MM<TAB>path``.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, name: str, kind: str, when: datetime, path: str) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+**`__setattr__`**
+
+~~~text
+__setattr__(self, name, value)
+
+Implement setattr(self, name, value).
+~~~
+
+**`__delattr__`**
+
+~~~text
+__delattr__(self, name)
+
+Implement delattr(self, name).
+~~~
+
+**`__hash__`**
+
+~~~text
+__hash__(self)
+
+Return hash(self).
+~~~
+
+### `SnapshotListing` (`mediatools.snapshot.listing`) {.unnumbered}
+
+~~~text
+Finds the base, the snapshots and an unfinished sync.
+
+Read-only; used by ``snapshot status``, ``snapshot list``,
+``snapshot restore`` and the snapshot window of the GUI.
+
+Attributes:
+    settings: Validated settings.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, settings: SnapshotSettings)
+
+Remember the settings.
+
+Args:
+    settings: Validated settings.
+~~~
+
+**`_when`**
+
+~~~text
+_when(path: str) -> datetime
+
+Return the modification time of a folder.
+
+Args:
+    path: Folder.
+
+Returns:
+    Local time.
+~~~
+
+**`entries`**
+
+~~~text
+entries(self) -> list[SnapshotEntry]
+
+List every state whose folder exists, newest first, the base last.
+
+Returns:
+    The entries; empty if the disk is not attached.
+~~~
+
+**`find`**
+
+~~~text
+find(self, name: str) -> SnapshotEntry | None
+
+Return the entry of a name.
+
+Args:
+    name: ``base``, ``alpha.0``, ``stand0`` ...
+
+Returns:
+    The entry, or None if there is no such state.
+~~~
+
+### `RestoreRequest` (`mediatools.snapshot.restorer`) {.unnumbered}
+
+~~~text
+What ``snapshot restore`` is asked to do.
+
+Attributes:
+    name: State to restore from (``base``, ``alpha.0``, ``stand0`` ...).
+    part: Path inside the source, relative; empty for all of it.
+    target: Folder that takes the source's content instead of the
+        source itself, or an empty text.
+    update: Keep files that are newer in the target (``rsync -u``).
+    delete: Remove what the state does not contain (asked first).
+    dry_run: Only show what would happen.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    name: str,
+    part: str = '',
+    target: str = '',
+    update: bool = False,
+    delete: bool = False,
+    dry_run: bool = False,
+) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+**`__setattr__`**
+
+~~~text
+__setattr__(self, name, value)
+
+Implement setattr(self, name, value).
+~~~
+
+**`__delattr__`**
+
+~~~text
+__delattr__(self, name)
+
+Implement delattr(self, name).
+~~~
+
+**`__hash__`**
+
+~~~text
+__hash__(self)
+
+Return hash(self).
+~~~
+
+### `SnapshotRestorer` (`mediatools.snapshot.restorer`) {.unnumbered}
+
+~~~text
+Runs ``rsync -aH`` from a state to the source or another folder.
+
+Hard links are kept. The state on the disk is only read. With
+``delete`` the user is asked before anything is removed (``-y``
+answers yes, the GUI asks in a dialog first); the exclude patterns
+protect excluded files of the target (caches) when the whole source
+is restored.
+
+Attributes:
+    settings: Validated settings.
+    log: Logger.
+    prompt: Confirmation helper.
+    listing: The states on the disk.
+    rsync: rsync executable.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    settings: SnapshotSettings,
+    logger,
+    prompt: Prompt,
+    listing: SnapshotListing | None = None,
+    rsync: str | None = None,
+)
+
+Wire the collaborators.
+
+Args:
+    settings: Validated settings.
+    logger: :class:`logging.Logger`.
+    prompt: Confirmation helper.
+    listing: States on the disk; built from settings if None.
+    rsync: rsync executable; looked up on the PATH if None.
+~~~
+
+**`clean_part`**
+
+~~~text
+clean_part(part: str) -> str | None
+
+Check a path inside the source.
+
+Args:
+    part: Path given by the user.
+
+Returns:
+    The path without surrounding slashes, or None if it is absolute
+    or climbs out with ``..``.
+~~~
+
+**`command`**
+
+~~~text
+command(self, request: RestoreRequest, origin: str, destination: str) -> list[str]
+
+Build the rsync command line.
+
+Args:
+    request: What to do.
+    origin: File or folder in the state.
+    destination: Where it goes.
+
+Returns:
+    Argument list.
+~~~
+
+**`restore`**
+
+~~~text
+restore(self, request: RestoreRequest) -> int
+
+Copy a state or part of it back.
+
+Args:
+    request: What to do.
+
+Returns:
+    0 on success, 1 if refused or rsync failed.
+~~~
+
 ### `RsnapshotConf` (`mediatools.snapshot.rsnapconf`) {.unnumbered}
 
 ~~~text
@@ -14494,6 +14846,9 @@ INI file stays the single place to edit. Important fixed choices:
   hard links (``_flat`` views) are shared, never duplicated.
 * ``--delete`` only affects ``.sync``; deleted files remain in older
   snapshots.
+* With ``[snapshot] base`` the backup point gets a second
+  ``--link-dest`` (:meth:`SnapshotSettings.base_links`): files unchanged
+  since the base are hard links to it, the base itself is never written.
 
 Attributes:
     settings: Validated settings.
@@ -14656,6 +15011,8 @@ Attributes:
     retain: ``(level, count)`` from the most to the least frequent level.
     exclude: rsync exclude patterns.
     max_deletions: Abort threshold for files removed from the mirror.
+    base: Permanent base on the disk (an unchanged copy of the source
+        that every run links unchanged files to), or an empty text.
 ~~~
 
 **`from_config`**
@@ -14694,6 +15051,34 @@ Returns:
     Absolute path of the mirrored source inside ``base``.
 ~~~
 
+**`base_links`**
+
+~~~text
+base_links(self) -> str
+
+Return the directory that rsync gets as additional ``--link-dest``.
+
+rsync looks for ``<dir>/<source path>/<file>`` because rsnapshot
+runs it with ``--relative``; the base itself holds ``<file>``
+directly. The directory therefore contains the source path as
+folders whose last one is a symbolic link to the base (see
+:meth:`base_anchor`).
+
+Returns:
+    ``<root>/.base/localhost``.
+~~~
+
+**`base_anchor`**
+
+~~~text
+base_anchor(self) -> str
+
+Return the symbolic link that points to the base.
+
+Returns:
+    ``<root>/.base/localhost/<source path>``.
+~~~
+
 **`__init__`**
 
 ~~~text
@@ -14705,6 +15090,7 @@ __init__(
     retain: tuple[tuple[str, int], ...],
     exclude: tuple[str, ...],
     max_deletions: int,
+    base: str = '',
 ) -> None
 
 Initialize self.  See help(type(self)) for accurate signature.
@@ -14762,9 +15148,13 @@ Commands (see the handbook for the procedure):
   as the first snapshot, without copying data (``rename`` on the same
   file system), optionally kept permanently as ``stand0``.
 * :meth:`init`   - create an empty snapshot root for a fresh start.
+* :meth:`set_base` - name an existing copy on the disk as permanent
+  base: it is never written, renamed or copied; every run links the
+  files unchanged since then to it (since 1.29.0).
 * :meth:`run`    - probe, sync with ``--delete`` into ``.sync`` and
   rotate the due levels.
 * :meth:`status` - list the snapshots.
+* :meth:`ask_ready` - for the shell start: offer a run if the disk is there.
 
 Every command that changes the disk first runs a :class:`SyncProbe`
 and refuses to continue if the result is implausible.
@@ -14996,13 +15386,19 @@ Returns:
 **`run`**
 
 ~~~text
-run(self, dry_run: bool = False, now: datetime | None = None) -> int
+run(
+    self,
+    dry_run: bool = False,
+    now: datetime | None = None,
+    confirmed: bool = False,
+) -> int
 
 Probe, sync and rotate.
 
 Args:
     dry_run: Only probe and report.
     now: Current time (replaceable in tests).
+    confirmed: The user agreed already (``snapshot ask``).
 
 Returns:
     0 on success, 1 on refusal or error.
@@ -15028,6 +15424,113 @@ Probe the sync and apply the space and deletion limits.
 
 Returns:
     True if the run may proceed.
+~~~
+
+**`_space_ok`**
+
+~~~text
+_space_ok(self, result: dict[str, Any]) -> bool
+
+Check that the data to write fits on the disk.
+
+Args:
+    result: Result of :meth:`SyncProbe.run`.
+
+Returns:
+    True if it fits with 5 % to spare.
+~~~
+
+**`_outside_root`**
+
+~~~text
+_outside_root(self, paths: list[str]) -> list[str]
+
+Drop the snapshot root from paths relative to the base.
+
+The snapshot root may lie inside the base (both in one encrypted
+folder); it is not part of the source and not a difference.
+
+Args:
+    paths: Paths relative to the base.
+
+Returns:
+    The paths outside the snapshot root.
+~~~
+
+**`_base_link`**
+
+~~~text
+_base_link(self) -> bool
+
+Create or correct the link that lets rsync find the base.
+
+Returns:
+    True if there is no base or the link points to it.
+~~~
+
+**`set_base`**
+
+~~~text
+set_base(self, existing: str, accept_divergence: bool = False) -> int
+
+Name an existing copy on the disk as permanent base.
+
+Nothing on the disk is renamed, moved or copied, and the base is
+never written: a probe compares it with the source (read-only),
+the user confirms, and the path is stored as ``[snapshot] base``.
+Every following run passes it to rsync as ``--link-dest``. If more
+than a quarter of the source would have to be written, the numbers
+are shown and the default answer is no; with ``-y`` such a base
+needs ``accept_divergence``.
+
+Args:
+    existing: Folder on the disk whose content corresponds to the source.
+    accept_divergence: Accept a large difference without asking.
+
+Returns:
+    0 when stored, 1 when refused or declined.
+~~~
+
+**`config_set`**
+
+~~~text
+config_set(self, key: str, value: str) -> None
+
+Store a value of the ``[snapshot]`` section.
+
+Args:
+    key: Key.
+    value: Value.
+~~~
+
+**`_base_location`**
+
+~~~text
+_base_location(self, existing: str) -> bool
+
+Check where a base candidate lies.
+
+Args:
+    existing: Candidate folder.
+
+Returns:
+    True if it is a folder on the backup disk that neither is nor
+    lies inside the snapshot root and does not overlap the source.
+~~~
+
+**`_outside_root_of`**
+
+~~~text
+_outside_root_of(self, base: str, paths: list[str]) -> list[str]
+
+Like :meth:`_outside_root` for a candidate base.
+
+Args:
+    base: Candidate base.
+    paths: Paths relative to it.
+
+Returns:
+    The paths outside the snapshot root.
 ~~~
 
 **`_sync_and_rotate`**
@@ -15067,6 +15570,32 @@ Log the snapshots, their dates and the level schedule.
 
 Returns:
     0, or 1 if the snapshot root is not available.
+~~~
+
+**`running_pid`**
+
+~~~text
+running_pid(self) -> int | None
+
+Return the process ID of a running rsnapshot of this configuration.
+
+Returns:
+    The ID from rsnapshot's lock file if that process exists
+    (``/proc/<pid>``, also when it belongs to another user), else None.
+~~~
+
+**`ask_ready`**
+
+~~~text
+ask_ready(self) -> bool
+
+Offer a run when the disk is there (for the start of a shell).
+
+Prints one line and returns False when the disk or the snapshot
+root is missing or a run is in progress; otherwise asks ``[y/N]``.
+
+Returns:
+    True if the user wants a run now.
 ~~~
 
 ### `SyncProbe` (`mediatools.snapshot.syncprobe`) {.unnumbered}
@@ -19602,6 +20131,225 @@ Return repr(self).
 __eq__(self, other)
 
 Return self==value.
+~~~
+
+### `SnapshotHooks` (`mediatools.gui.snapshotpanel`) {.unnumbered}
+
+~~~text
+What the snapshot window asks of the configuration and the desktop.
+
+Attributes:
+    settings: Reads the ``[snapshot]`` settings (raises SystemExit with
+        an explanation if they are incomplete).
+    opener: Opens a folder in the file manager.
+    pick_folder: Lets the user choose a folder (initial folder, title) -> path or "".
+~~~
+
+**`settings`**
+
+~~~text
+settings()
+
+
+~~~
+
+**`pick_folder`**
+
+~~~text
+pick_folder(initial, title)
+
+
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    settings: Callable[[], SnapshotSettings] = SnapshotHooks.<lambda>,
+    opener: Callable[[], Opener] = Opener,
+    pick_folder: Callable[[str, str], str] = SnapshotHooks.<lambda>,
+) -> None
+
+Initialize self.  See help(type(self)) for accurate signature.
+~~~
+
+**`__repr__`**
+
+~~~text
+__repr__(self)
+
+Return repr(self).
+~~~
+
+**`__eq__`**
+
+~~~text
+__eq__(self, other)
+
+Return self==value.
+~~~
+
+### `SnapshotPanel` (`mediatools.gui.snapshotpanel`) {.unnumbered}
+
+~~~text
+Lists the base and the snapshots and runs the snapshot commands.
+
+The list is read in the GUI process (a directory listing of the
+snapshot root, read-only) when the window opens, on *Refresh* and
+after every command. Every action is a command line in the output
+pane below; its questions (deletion limit, base that differs, removing
+files on restore) appear as dialogs:
+
+* *Run snapshot* - ``snapshot run`` (``--dry-run``: probe only);
+* *Check* - ``snapshot check``;
+* *Set base...* - ``snapshot base FOLDER`` for a folder on the disk;
+* *Open* - the selected state in the file manager (only to look);
+* *Restore* - ``snapshot restore STATE [PATH]`` with ``--dry-run``,
+  ``--update``, ``--delete`` and ``--target`` from the check boxes.
+
+Attributes:
+    frame: Container of the widgets (place it in the parent).
+    hooks: Callbacks into the configuration and the desktop.
+    status: Text of the line above the list.
+    tree: The states, newest first, the base last.
+    entries: The listed states by name.
+    dry_run, part, restore_dry, update, delete, elsewhere, target: Form values.
+    message: Result of the last button without a command.
+    console: Output pane of the commands.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(
+    self,
+    master: tk.Misc,
+    hooks: SnapshotHooks | None = None,
+    console: ConsoleView | None = None,
+)
+
+Build the widgets.
+
+Args:
+    master: Parent widget.
+    hooks: Callbacks; the defaults if None.
+    console: Output pane; a new one if None.
+~~~
+
+**`_actions`**
+
+~~~text
+_actions(self) -> None
+
+Build the row of the snapshot run.
+~~~
+
+**`_restore_form`**
+
+~~~text
+_restore_form(self) -> None
+
+Build the restore form.
+~~~
+
+**`load`**
+
+~~~text
+load(self) -> None
+
+Read the settings and the states on the disk again.
+~~~
+
+**`selected`**
+
+~~~text
+selected(self) -> SnapshotEntry | None
+
+Return the selected state.
+
+Returns:
+    The entry, or None (and a message) if nothing is selected.
+~~~
+
+**`run_snapshot`**
+
+~~~text
+run_snapshot(self) -> bool
+
+Start ``snapshot run`` in the output pane.
+
+Returns:
+    False if a command of the pane still runs.
+~~~
+
+**`check`**
+
+~~~text
+check(self) -> bool
+
+Start ``snapshot check``.
+
+Returns:
+    False if a command of the pane still runs.
+~~~
+
+**`set_base`**
+
+~~~text
+set_base(self) -> bool
+
+Choose a folder on the disk and start ``snapshot base FOLDER``.
+
+Returns:
+    False if no folder was chosen or a command still runs.
+~~~
+
+**`open_selected`**
+
+~~~text
+open_selected(self) -> str
+
+Open the selected state in the file manager.
+
+Returns:
+    Message shown below the forms.
+~~~
+
+**`choose_part`**
+
+~~~text
+choose_part(self) -> str
+
+Pick a folder inside the selected state as path to restore.
+
+Returns:
+    The relative path set in the form, or an empty text.
+~~~
+
+**`restore_args`**
+
+~~~text
+restore_args(self, entry: SnapshotEntry) -> list[str]
+
+Build the arguments of ``snapshot restore`` from the form.
+
+Args:
+    entry: State to restore from.
+
+Returns:
+    Words after the program name.
+~~~
+
+**`restore`**
+
+~~~text
+restore(self) -> bool
+
+Start ``snapshot restore`` for the selected state.
+
+Returns:
+    False if nothing is selected or a command still runs.
 ~~~
 
 ### `SystemLook` (`mediatools.gui.systemlook`) {.unnumbered}

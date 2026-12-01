@@ -533,6 +533,35 @@ classDiagram
     +overall
     +init(pid, report, progress, percent, log_path, job, overall)
   }
+  class SnapshotHooks {
+    +settings
+    +opener
+    +pick_folder
+    +settings()
+    +pick_folder(initial, title)
+    +init(settings, opener, pick_folder)
+  }
+  class SnapshotPanel {
+    +frame
+    +hooks
+    +status
+    +tree
+    +entries
+    +message
+    +console
+    +init(master, hooks, console)
+    -_actions()
+    -_restore_form()
+    +load()
+    +selected()
+    +run_snapshot()
+    +check()
+    +set_base()
+    +open_selected()
+    +choose_part()
+    +restore_args(entry)
+    +restore()
+  }
   class SystemLook {
     +run
     +gdbus
@@ -585,6 +614,7 @@ classDiagram
   MediaToolsApp ..> SettingsDialog
   MediaToolsApp ..> SettingsHooks
   MediaToolsApp ..> ShrinkPanel
+  MediaToolsApp ..> SnapshotPanel
   MediaToolsApp ..> ToolWindow
   MediaToolsApp --> ToolWindows
   MediaToolsApp --> UpdateBar
@@ -631,3 +661,6 @@ classDiagram
   ShrinkPanel --> Opener
   ShrinkPanel --> QueueList
   ShrinkPanel --> ShrinkMonitor
+  SnapshotHooks ..> Opener
+  SnapshotPanel --> ConsoleView
+  SnapshotPanel --> SnapshotHooks
