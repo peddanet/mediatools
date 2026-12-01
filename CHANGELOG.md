@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.28.5] - 2026-12-01
+
 ### Fixed
 - Accept no longer keeps a GIF because a further name of its data (a hard
   link, also one with another extension such as `x.webp`) cannot get its
