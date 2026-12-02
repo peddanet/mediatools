@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-02
+
 ### Added
 - `snapshot base FOLDER`: names an existing copy of the source on the disk
   as permanent base (`[snapshot] base`). The base is never written,
