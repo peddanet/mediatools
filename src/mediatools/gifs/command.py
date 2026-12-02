@@ -336,8 +336,10 @@ class GifCommand:
 
         Returns:
             True for new GIFs, for GIFs whose last attempt was made on a file
-            of another size and, with ``retry_failed``, for failed GIFs; never
-            for folders of a downloader with a ``medias`` table.
+            of another size, with ``retry_failed`` for failed GIFs, and for
+            ``taken`` GIFs whose existing ``x.mp4`` was not checked yet or is
+            gone (since 1.30.0); never for folders of a downloader with a
+            ``medias`` table.
         """
         if item["kind"] == OriginFinder.MEDIAS:
             return False
@@ -346,7 +348,55 @@ class GifCommand:
             return True
         if row["status"] in ("converted", "committed"):
             return False
-        return row["size"] != item["size"] or (retry_failed and row["status"] == "failed")
+        if row["size"] != item["size"] or (retry_failed and row["status"] in ("failed", "taken")):
+            return True
+        if row["status"] == "taken":
+            checked = (row.get("reason") or "").startswith(GifConverter.CHECKED)
+            return not checked or not any(os.path.lexists(GifRecords.video_name(n["path"]))
+                                          for n in item["names"])
+        return False
+
+    ADOPTED = "adopted: the existing x.mp4 decodes and has the GIF's frames and size"
+    """Reason of a ``converted`` row whose video existed before (since 1.30.0)."""
+
+    @staticmethod
+    def existing_video(item: Item) -> tuple[str, str]:
+        """Find the ``x.mp4`` that already exists for a GIF file (since 1.30.0).
+
+        Args:
+            item: Scan item.
+
+        Returns:
+            ``("", "")`` if no name has its ``.mp4`` name yet; ``(video, "")``
+            if every existing ``.mp4`` name is one regular file other than
+            the GIF (a candidate for :meth:`GifConverter.adopt`); else
+            ``("", reason)`` with a ``taken: checked, ...`` reason.
+        """
+        found = [GifRecords.video_name(n["path"]) for n in item["names"]
+                 if os.path.lexists(GifRecords.video_name(n["path"]))]
+        if not found:
+            return "", ""
+        infos = [os.lstat(path) for path in found]
+        if not all(stat.S_ISREG(info.st_mode) for info in infos):
+            return "", f"{GifConverter.CHECKED}, an x.mp4 is not a regular file (link or folder)"
+        if len({(info.st_dev, info.st_ino) for info in infos}) > 1:
+            return "", f"{GifConverter.CHECKED}, the .mp4 names of this GIF's names are different files"
+        gif = os.stat(item["path"])
+        if (infos[0].st_dev, infos[0].st_ino) == (gif.st_dev, gif.st_ino):
+            return "", f"{GifConverter.CHECKED}, the x.mp4 is another name of the GIF itself"
+        return found[0], ""
+
+    def link_names(self, item: Item, video: str) -> None:
+        """Give every name of a GIF file without its ``.mp4`` name a hard link of the video.
+
+        Args:
+            item: Scan item.
+            video: The video.
+        """
+        for name in item["names"]:
+            target = GifRecords.video_name(name["path"])
+            if not os.path.lexists(target):
+                os.link(video, target)
 
     def record_all(self, item: Item, **values) -> None:
         """Write the same row for every name of a GIF file.
@@ -390,23 +440,27 @@ class GifCommand:
         Returns:
             ``(item, status, reason)``; ``interrupted`` is not recorded.
         """
-        video = GifRecords.video_name(item["path"])
-        if any(os.path.lexists(GifRecords.video_name(n["path"])) for n in item["names"]):
-            reason = "taken: a file with the video's name exists already"
+        video, reason = self.existing_video(item)
+        if reason:
             self.record_all(item, size=item["size"], status="taken", reason=reason)
             return item, "taken", reason
         digest = GifRecords.sha256(item["path"])
-        ok, reason = self.converter.convert(item["path"], video)
+        adopted = bool(video)
+        if adopted:                                  # since 1.30.0: check it instead of skipping the GIF
+            reason = self.converter.adopt(item["path"], video)
+            ok = not reason
+        else:
+            video = GifRecords.video_name(item["path"])
+            ok, reason = self.converter.convert(item["path"], video)
         if not ok:
             status = reason.split(":", 1)[0]
             if status == "interrupted":
                 return item, status, reason
             self.record_all(item, size=item["size"], sha256=digest, status=status, reason=reason)
             return item, status, reason
-        for name in item["names"][1:]:
-            os.link(video, GifRecords.video_name(name["path"]))
-        self.record_all(item, size=item["size"], sha256=digest, video=True,
-                        video_size=os.path.getsize(video), status="converted")
+        self.link_names(item, video)
+        self.record_all(item, size=item["size"], sha256=digest, video=True, video_size=os.path.getsize(video),
+                        status="converted", reason=self.ADOPTED if adopted else None)
         return item, "converted", ""
 
     def on_signal(self, signum: int, _frame: object = None) -> None:

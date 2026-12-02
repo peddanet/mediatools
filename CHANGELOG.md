@@ -5,6 +5,32 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+- The tests no longer read the user's or the system's git configuration
+  (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`). With a global
+  `tag.gpgsign = true` every `git tag` of a test asked for a tag message,
+  failed without a terminal, and stopped the release in the test gate.
+- *Settings*: cancelling the folder chooser no longer hands an empty tuple
+  to the field (Tk may answer *Cancel* with `()`); it gives an empty text.
+  Found by mypy 2.5.0, whose type information declares that answer.
+
+### Changed
+- `shrink --media gif` (and `gif --convert`) no longer skips a GIF whose
+  `x.mp4` exists already. The existing video is checked like a new
+  conversion: it must decode completely, have as many frames as the
+  decoded GIF, the GIF's width and height (or those padded to even
+  numbers) and be smaller than the GIF; small and transparent GIFs are
+  refused as before. A video that passes is adopted as the conversion
+  (status `converted`, reason `adopted: ...`; further names of the GIF get
+  hard links of it) and the GIF waits for accept and the review like any
+  other. A video that fails stays untouched and the GIF stays `taken` with
+  the failed check as reason (`taken: checked, ...`); it is checked again
+  only when the GIF's size changes, the video is gone, or with
+  `--retry-failed`. GIFs recorded `taken` before this release are checked
+  once by the next run. The summary counts adopted videos
+  (`converted: N (of them M existing x.mp4 adopted)`), and each adoption is
+  logged.
+
 ## [1.29.0] - 2026-12-02
 
 ### Added

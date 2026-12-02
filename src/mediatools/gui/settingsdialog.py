@@ -38,7 +38,9 @@ class SettingsHooks:
         saved: Called after *Save* with the names of the written keys and
             all values as they are in the file now.
         ask: Yes/no question (title, text) -> yes.
-        choose_folder: Folder chooser (start folder) -> folder or empty.
+        choose_folder: Folder chooser (start folder) -> folder or empty
+            (Tk may answer *Cancel* with an empty tuple; since 1.30.0 that
+            becomes an empty text).
         programs: Programs that declare a MIME type -> ``(name, command)``
             pairs (:class:`MimeApps`).
     """
@@ -48,7 +50,7 @@ class SettingsHooks:
     rename_db: Callable[[], object] = _nothing
     saved: Callable[[list[str], dict[str, str]], object] = _nothing
     ask: Callable[[str, str], bool] = lambda _title, _text: False
-    choose_folder: Callable[[str], str] = lambda start: filedialog.askdirectory(initialdir=start)
+    choose_folder: Callable[[str], str] = lambda start: filedialog.askdirectory(initialdir=start) or ""
     programs: Callable[[str], list[tuple[str, str]]] = lambda mime: MimeApps().programs(mime)
 
 

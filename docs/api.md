@@ -8906,8 +8906,39 @@ Args:
 
 Returns:
     True for new GIFs, for GIFs whose last attempt was made on a file
-    of another size and, with ``retry_failed``, for failed GIFs; never
-    for folders of a downloader with a ``medias`` table.
+    of another size, with ``retry_failed`` for failed GIFs, and for
+    ``taken`` GIFs whose existing ``x.mp4`` was not checked yet or is
+    gone (since 1.30.0); never for folders of a downloader with a
+    ``medias`` table.
+~~~
+
+**`existing_video`**
+
+~~~text
+existing_video(item: Item) -> tuple[str, str]
+
+Find the ``x.mp4`` that already exists for a GIF file (since 1.30.0).
+
+Args:
+    item: Scan item.
+
+Returns:
+    ``("", "")`` if no name has its ``.mp4`` name yet; ``(video, "")``
+    if every existing ``.mp4`` name is one regular file other than
+    the GIF (a candidate for :meth:`GifConverter.adopt`); else
+    ``("", reason)`` with a ``taken: checked, ...`` reason.
+~~~
+
+**`link_names`**
+
+~~~text
+link_names(self, item: Item, video: str) -> None
+
+Give every name of a GIF file without its ``.mp4`` name a hard link of the video.
+
+Args:
+    item: Scan item.
+    video: The video.
 ~~~
 
 **`record_all`**
@@ -9624,6 +9655,29 @@ Returns:
     "" if the video passed every check, else the reason.
 ~~~
 
+**`adopt`**
+
+~~~text
+adopt(self, gif: str, video: str, on_progress: Progress | None = None) -> str
+
+Check whether an existing ``x.mp4`` is this GIF's video (since 1.30.0).
+
+The same checks as for a new conversion: the GIF would be converted
+at all (not too small, not transparent); the video decodes
+completely and has as many frames as the decoded GIF; its size is
+the GIF's (or the GIF's padded to even numbers, as the encoder does);
+it is smaller than the GIF. Nothing is written.
+
+Args:
+    gif: The GIF.
+    video: The existing video.
+    on_progress: Called with the done share (0..1), or None.
+
+Returns:
+    "" if the video can stand for the GIF, else the reason: ``small: ...``,
+    ``transparent: ...``, ``interrupted: ...`` or ``taken: checked, ...``.
+~~~
+
 **`convert`**
 
 ~~~text
@@ -9754,7 +9808,10 @@ touched. Statuses:
 * ``committed`` - the GIF was removed (or replaced by a link to the
   video),
 * ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
-  ``reason`` says why,
+  ``reason`` says why (``taken``: an ``x.mp4`` exists that failed the
+  check of :meth:`GifConverter.adopt` - ``taken: checked, ...`` - or was
+  not checked yet by a release before 1.30.0); a ``converted`` row with
+  the reason ``adopted: ...`` took over an existing ``x.mp4`` (since 1.30.0),
 * ``rejected`` - the video was rejected in the review and deleted, the
   GIF stays and is not converted again while it is unchanged (since 1.28.0).
 
@@ -10563,8 +10620,11 @@ Args:
     size: Its size when planned.
 
 Returns:
-    ``(x.mp4, database)``, or None if the GIF is gone, changed or
-    an ``.mp4`` name of one of its names is taken.
+    ``(x.mp4, database)``, or None if the GIF is gone or changed, or
+    its ``.mp4`` names are taken in a way no check can resolve. If an
+    ``x.mp4`` exists already, that video is returned: the step then
+    checks it (:meth:`GifConverter.adopt`) instead of encoding
+    (since 1.30.0; before, every such GIF was recorded ``taken``).
 ~~~
 
 **`_complete`**
