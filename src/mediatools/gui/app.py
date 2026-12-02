@@ -29,6 +29,7 @@ from mediatools.gui.reviewpanel import ReviewHooks, ReviewPanel
 from mediatools.gui.savingspanel import SavingsPanel
 from mediatools.gui.settingsdialog import SettingsDialog, SettingsHooks
 from mediatools.gui.shrinkpanel import ShrinkPanel
+from mediatools.gui.snapshotpanel import SnapshotPanel
 from mediatools.gui.toolwindow import ToolWindow, ToolWindows
 from mediatools.gui.updatebar import UpdateBar
 from mediatools.shrink.jobregistry import JobEntry
@@ -90,7 +91,7 @@ class MediaToolsApp:
         jobdialog: Earlier jobs and the shrink form (:class:`JobDialog`).
     """
 
-    PANEL_COMMANDS = ("status", "stop", "reload", "config", "savings", "queue", "where")
+    PANEL_COMMANDS = ("status", "stop", "reload", "config", "savings", "queue", "where", "snapshot")
     """Subcommands covered by panels or the Settings dialog instead of a form."""
 
     UPDATE_SECONDS = 60
@@ -208,6 +209,11 @@ class MediaToolsApp:
         window.on_show = settings.load            # the file as it is now (Ctrl++ writes it too)
         self.windows["files"] = ToolWindow(self.root, "files")
         FilesPanel(self.windows["files"].body, on_undo=self.undo_plan).frame.pack(fill="both", expand=True)
+        window = self.windows["snapshot"] = ToolWindow(self.root, "snapshot", self.window_size(self.root))
+        snapshots = SnapshotPanel(window.body)
+        snapshots.frame.pack(fill="both", expand=True)
+        window.on_show = snapshots.load               # the disk may have been attached meanwhile
+        self.consoles.append(snapshots.console)
 
     def _review(self, header: ttk.Frame, refresh_ms: int) -> None:
         """Build the review window and the button *Review N GIFs...* of the bar.

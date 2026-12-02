@@ -136,6 +136,8 @@ never entered, how files are identified, where logs go).
 | Every run writes a time-stamped log; every flatten run a reversible plan | all |
 | `snapshot` refuses to adopt or sync a directory that is not a copy of the source (dry-run probe) | `snapshot` |
 | `snapshot` aborts if a run would remove more files than `max_deletions` from the newest snapshot | `snapshot` |
+| `snapshot base` keeps an existing copy as permanent base: never written, renamed or copied; runs link unchanged files to it | `snapshot` |
+| `snapshot restore` asks before it removes anything (`--delete`) and keeps hard links | `snapshot` |
 
 ## Installation
 
