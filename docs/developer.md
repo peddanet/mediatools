@@ -341,7 +341,10 @@ with `set_defaults`; `Cli.run` calls it with the directory check, so `Cli` needs
 | `RsnapshotConf` | generated `rsnapshot.conf`, `configtest`, rsnapshot calls |
 | `SyncProbe` | rsync dry run: transfer volume, removals, plausibility |
 | `LevelSchedule` | which higher levels are due, state file |
-| `Snapshotter` | check, adopt, init, run, status |
+| `Snapshotter` | check, base (since 1.29.0), adopt, init, run, status, question at the shell start (`ask_ready`), link to the base |
+| `SnapshotListing`, `SnapshotEntry` | the states of the source on the disk (base, snapshots, `.sync`), newest first, base last (since 1.29.0) |
+| `SnapshotRestorer`, `RestoreRequest` | `rsync -aH` from a state back to the source or a target folder (since 1.29.0) |
+| `SnapshotCommand` | dispatch of `mediatools snapshot <action>`; `ask` and `list` write no log (since 1.29.0) |
 | `SystemdTrigger` | user unit bound to the disk's mount unit |
 
 ## Package `update`
@@ -367,6 +370,7 @@ with `set_defaults`; `Cli.run` calls it with the directory check, so `Cli` needs
 | `FormStore` | last values per form in `state/gui.json` |
 | `DesktopEntry`, `Opener` | menu entry (`.desktop`) with check and repair, `xdg-open` or a chosen command (`Opener.from_command`, since 1.28.0) |
 | `MimeApps` | programs whose `.desktop` entry declares a MIME type (XDG application folders, first entry of a name wins, `Exec` without field codes) (since 1.28.0) |
+| `SnapshotPanel`, `SnapshotHooks` | snapshot window (since 1.29.0): the states read in the GUI process, *Run snapshot*, *Check*, *Set base...*, *Open*, restore form - every action a command line in its output pane |
 | `ReviewPanel`, `ReviewHooks` | review window: the jobs on the left (grey: nothing to review), the waiting GIFs of the chosen job on the right, loaded in a thread with heartbeat, sortable; play with the `[review]` programs; accept and reject for the selection, one folder row and the whole job (`--accept-gif`, `--accept`, `--reject`, `--reject-all`, since 1.28.5) as command lines in its output pane; text of the chosen job (`JobResults.describe`), grey jobs choosable (since 1.28.5); reports the count for the button *Review N GIFs...* (since 1.28.0; by job since 1.28.1) |
 | `Appearance` | ttk style on `clam`, font scale and scheme `auto`/light/dark (`[gui]`), follows the desktop |
 | `SystemLook` | scheme and accent colour of the desktop from the XDG settings portal (`gdbus`) |
@@ -453,6 +457,11 @@ Invariants:
   shown that at most 25 % of the source volume differs;
 * `stand0` is a hard-link copy of `alpha.0`, never a rename (the next sync
   needs `alpha.0` as link destination);
+* the base (`[snapshot] base`, since 1.29.0) is only read: rsync gets it as
+  second `--link-dest` through `<root>/.base/localhost/<source path>`, a
+  symbolic link to it (rsnapshot runs rsync with `--relative`, so rsync
+  looks for `<link-dest>/<source path>/<file>`); rsync writes new files and
+  renames them, so a changed file never changes the linked inode of the base;
 * a level counts as rotated only if the inode of `<level>.0` changed.
 
 # Data formats
@@ -490,6 +499,7 @@ Invariants:
 <data>/state/snapshot_levels.json     LevelSchedule    {level: ISO time}
 <data>/reports/snapshot_*_<ts>.txt    Snapshotter      removed paths, one per line
 <disk>/<root>/<level>.<n>/...         rsnapshot        snapshot; source at localhost/<path>
+<disk>/<root>/.base/localhost/<path>  Snapshotter      symbolic link to [snapshot] base
 <disk>/<root>/stand0/...              Snapshotter      first state, kept permanently
 ~~~
 
@@ -513,7 +523,8 @@ with `surrogateescape`, so they round-trip unchanged.
 | rsync exit 24 (vanished files) | accepted as success |
 | target cannot hold hard links | sync refuses before copying anything |
 | configuration value missing or invalid | `SystemExit` naming key, file and expected format |
-| snapshot probe implausible | adopt/run refuse; top-level listings shown |
+| snapshot probe implausible | adopt/run refuse; top-level listings shown; base asks (default no), with `-y` only with `--accept-divergence` |
+| base missing or its link path is a real folder | run refuses before rsnapshot starts |
 | deletion limit exceeded with `-y` | snapshot run aborts, exit 1 |
 
 # Testing

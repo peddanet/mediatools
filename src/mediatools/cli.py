@@ -48,7 +48,7 @@ from mediatools.shrink.estimatecommand import EstimateCommand
 from mediatools.shrink.queuecommand import QueueCommand
 from mediatools.shrink.shrinkqueue import ShrinkQueue
 from mediatools.shrink.spacetally import SpaceTally
-from mediatools.snapshot import SnapshotSettings, Snapshotter, SystemdTrigger
+from mediatools.snapshot.command import SnapshotCommand
 from mediatools.sync import Syncer, TargetPicker
 from mediatools.update import ReleaseUpdater
 from mediatools.triage import CandidateFinder, FileRemover, PlayerSession, Triage
@@ -267,14 +267,27 @@ class Cli:
                          help="open the deny or allow list in $EDITOR (created if missing)")
 
         cmd = sub.add_parser("snapshot", help="versioned backups with rsnapshot")
-        cmd.add_argument("action", choices=["check", "adopt", "init", "run", "status",
-                                            "install-trigger"])
-        cmd.add_argument("existing", nargs="?", help="adopt: existing mirror on the disk")
+        cmd.add_argument("action", choices=["check", "base", "adopt", "init", "run", "status",
+                                            "list", "restore", "ask", "install-trigger"])
+        cmd.add_argument("existing", nargs="?",
+                         help="base/adopt: existing copy of the source on the disk; "
+                              "restore: state to restore from (base, alpha.0, stand0 ...)")
+        cmd.add_argument("part", nargs="?", default="",
+                         help="restore: path inside the source (relative); empty: all of it")
         cmd.add_argument("--no-stand0", action="store_true",
                          help="adopt: do not keep a permanent copy of the first state")
-        cmd.add_argument("--dry-run", action="store_true", help="run: probe only")
+        cmd.add_argument("--accept-divergence", action="store_true",
+                         help="base: accept a base that differs by more than a quarter (with -y)")
+        cmd.add_argument("--target", default="",
+                         help="restore: folder that takes the files instead of the source")
+        cmd.add_argument("--update", action="store_true",
+                         help="restore: keep files that are newer in the target")
+        cmd.add_argument("--delete", action="store_true",
+                         help="restore: remove what the state does not contain (asked first)")
+        cmd.add_argument("--dry-run", action="store_true",
+                         help="run: probe only; restore: show what would be copied")
         cmd.add_argument("-y", "--yes", action="store_true",
-                         help="run: no questions; abort instead of asking")
+                         help="no questions; run aborts instead of asking")
 
         cmd = sub.add_parser("savings", help="space freed by shrinking per session or per "
                                              "day, from the shrink logs (read-only)")
@@ -913,7 +926,8 @@ class Cli:
             print(line)
         return 0
 
-    def cmd_snapshot(self, args: argparse.Namespace) -> int:
+    @staticmethod
+    def cmd_snapshot(args: argparse.Namespace) -> int:
         """Run ``mediatools snapshot <action>``.
 
         Args:
@@ -921,52 +935,8 @@ class Cli:
 
         Returns:
             Exit code of the action.
-
-        Raises:
-            SystemExit: If ``adopt`` is called without a directory.
         """
-        settings = SnapshotSettings.from_config(Config())
-        run = RunLog("snapshot")
-        prompt = Prompt(args.yes)
-        snap = Snapshotter(settings, run.logger, prompt)
-        if args.action == "check":
-            ok = snap.check() and snap.probe_report()
-            return 0 if ok else 1
-        if args.action == "adopt":
-            if not args.existing:
-                raise SystemExit("Error: adopt needs the existing mirror on the disk, e.g.\n"
-                                 "  mediatools snapshot adopt /media/USER/BACKUP/collection")
-            return snap.adopt(args.existing, keep_stand0=not args.no_stand0)
-        if args.action == "init":
-            return snap.init()
-        if args.action == "run":
-            return snap.run(dry_run=args.dry_run)
-        if args.action == "status":
-            return snap.status()
-        return self._install_trigger(settings, run.logger)
-
-    @staticmethod
-    def _install_trigger(settings: SnapshotSettings, logger) -> int:
-        """Install the systemd user unit after checking the mount unit.
-
-        Args:
-            settings: Validated snapshot settings.
-            logger: :class:`logging.Logger`.
-
-        Returns:
-            0 on success, 1 if the disk's mount unit is not known.
-        """
-        launcher = shutil.which("mediatools") or os.path.abspath(sys.argv[0])
-        trigger = SystemdTrigger(settings.disk, launcher)
-        if not trigger.mount_unit_known():
-            logger.error("systemd does not report %s as active - attach and mount the disk "
-                         "first, then repeat", trigger.mount_unit())
-            return 1
-        path = trigger.install()
-        logger.info("written: %s\nactivate with (normal user):\n"
-                    "  systemctl --user daemon-reload\n"
-                    "  systemctl --user enable %s", path, trigger.NAME)
-        return 0
+        return SnapshotCommand().run(args)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -8,8 +8,10 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from mediatools.core.config import Config
 from mediatools.core.datadir import DataDir
 from mediatools.core.prompt import Prompt
+from mediatools.snapshot.listing import SnapshotListing
 from mediatools.snapshot.rsnapconf import RsnapshotConf
 from mediatools.snapshot.schedule import LevelSchedule
 from mediatools.snapshot.settings import SnapshotSettings
@@ -27,9 +29,13 @@ class Snapshotter:
       as the first snapshot, without copying data (``rename`` on the same
       file system), optionally kept permanently as ``stand0``.
     * :meth:`init`   - create an empty snapshot root for a fresh start.
+    * :meth:`set_base` - name an existing copy on the disk as permanent
+      base: it is never written, renamed or copied; every run links the
+      files unchanged since then to it (since 1.29.0).
     * :meth:`run`    - probe, sync with ``--delete`` into ``.sync`` and
       rotate the due levels.
     * :meth:`status` - list the snapshots.
+    * :meth:`ask_ready` - for the shell start: offer a run if the disk is there.
 
     Every command that changes the disk first runs a :class:`SyncProbe`
     and refuses to continue if the result is implausible.
@@ -77,6 +83,7 @@ class Snapshotter:
         self.probe = probe or SyncProbe(settings)
         self.schedule = schedule or LevelSchedule(settings, self.datadir)
         self.fscheck = fscheck or FsCheck()
+        self.listing = SnapshotListing(settings)
 
     # -- helpers ---------------------------------------------------------
     def _path(self, name: str) -> str:
@@ -354,12 +361,14 @@ class Snapshotter:
         return False
 
     # -- run -------------------------------------------------------------
-    def run(self, dry_run: bool = False, now: datetime | None = None) -> int:
+    def run(self, dry_run: bool = False, now: datetime | None = None,
+            confirmed: bool = False) -> int:
         """Probe, sync and rotate.
 
         Args:
             dry_run: Only probe and report.
             now: Current time (replaceable in tests).
+            confirmed: The user agreed already (``snapshot ask``).
 
         Returns:
             0 on success, 1 on refusal or error.
@@ -368,9 +377,9 @@ class Snapshotter:
             return 1
         if dry_run:
             return 0
-        if not self.prompt.yes_no("Start the snapshot run?", default=True):
+        if not confirmed and not self.prompt.yes_no("Start the snapshot run?", default=True):
             return 1
-        if not self._configtest():
+        if not (self._base_link() and self._configtest()):
             return 1
         return self._sync_and_rotate(now or datetime.now())
 
@@ -393,16 +402,23 @@ class Snapshotter:
         Returns:
             True if the run may proceed.
         """
-        mirror = self.latest_mirror() or self.settings.mirror(self._path(self.SYNC))
+        mirror = self.latest_mirror() or self.settings.base or \
+            self.settings.mirror(self._path(self.SYNC))
         result = self.probe.run(mirror)
-        self._log_probe(result, "snapshot_removals")
         if result["returncode"] not in (0, 24):
+            self._log_probe(result, "snapshot_removals")
             self.log.error("rsync probe failed: %s", result["stderr"])
             return False
-        free = FsCheck.free_bytes(self.settings.disk)
-        if result["transfer_bytes"] > 0.95 * free:
-            self.log.error("not enough space: %.1f GiB to write, %.1f GiB free",
-                           result["transfer_bytes"] / 1024 ** 3, free / 1024 ** 3)
+        if mirror == self.settings.base:
+            # first run on a base: nothing is removed anywhere, the base stays as it is
+            result["deleted"] = self._outside_root(result["deleted"])
+            self._log_probe(result, "snapshot_base_only")
+            self.log.info("first run on the base: %i file(s) of the base are not in the source "
+                          "- they stay in the base; only %.2f GiB are written",
+                          len(result["deleted"]), result["transfer_bytes"] / 1024 ** 3)
+            return self._space_ok(result)
+        self._log_probe(result, "snapshot_removals")
+        if not self._space_ok(result):
             return False
         removals = len(result["deleted"])
         if removals <= self.settings.max_deletions:
@@ -414,6 +430,167 @@ class Snapshotter:
             return True
         self.log.error("aborted because of the deletion limit")
         return False
+
+    def _space_ok(self, result: dict[str, Any]) -> bool:
+        """Check that the data to write fits on the disk.
+
+        Args:
+            result: Result of :meth:`SyncProbe.run`.
+
+        Returns:
+            True if it fits with 5 % to spare.
+        """
+        free = FsCheck.free_bytes(self.settings.disk)
+        if result["transfer_bytes"] > 0.95 * free:
+            self.log.error("not enough space: %.1f GiB to write, %.1f GiB free",
+                           result["transfer_bytes"] / 1024 ** 3, free / 1024 ** 3)
+            return False
+        return True
+
+    def _outside_root(self, paths: list[str]) -> list[str]:
+        """Drop the snapshot root from paths relative to the base.
+
+        The snapshot root may lie inside the base (both in one encrypted
+        folder); it is not part of the source and not a difference.
+
+        Args:
+            paths: Paths relative to the base.
+
+        Returns:
+            The paths outside the snapshot root.
+        """
+        if not self.settings.base:
+            return paths
+        return self._outside_root_of(self.settings.base, paths)
+
+    def _base_link(self) -> bool:
+        """Create or correct the link that lets rsync find the base.
+
+        Returns:
+            True if there is no base or the link points to it.
+        """
+        base = self.settings.base
+        if not base:
+            return True
+        if not os.path.isdir(base):
+            self.log.error("the base %s is missing ([snapshot] base) - disk attached and "
+                           "unlocked?", base)
+            return False
+        anchor = self.settings.base_anchor()
+        if os.path.islink(anchor) and os.readlink(anchor) == base:
+            return True
+        if os.path.lexists(anchor) and not os.path.islink(anchor):
+            self.log.error("%s exists and is not a link to the base - remove it by hand", anchor)
+            return False
+        os.makedirs(os.path.dirname(anchor), exist_ok=True)
+        temporary = anchor + ".new"
+        if os.path.lexists(temporary):
+            os.remove(temporary)
+        os.symlink(base, temporary)
+        os.replace(temporary, anchor)
+        self.log.info("link to the base: %s -> %s", anchor, base)
+        return True
+
+    # -- base ------------------------------------------------------------
+    def set_base(self, existing: str, accept_divergence: bool = False) -> int:
+        """Name an existing copy on the disk as permanent base.
+
+        Nothing on the disk is renamed, moved or copied, and the base is
+        never written: a probe compares it with the source (read-only),
+        the user confirms, and the path is stored as ``[snapshot] base``.
+        Every following run passes it to rsync as ``--link-dest``. If more
+        than a quarter of the source would have to be written, the numbers
+        are shown and the default answer is no; with ``-y`` such a base
+        needs ``accept_divergence``.
+
+        Args:
+            existing: Folder on the disk whose content corresponds to the source.
+            accept_divergence: Accept a large difference without asking.
+
+        Returns:
+            0 when stored, 1 when refused or declined.
+        """
+        existing = os.path.abspath(os.path.expanduser(existing))
+        if not (self.check() and self._base_location(existing)):
+            return 1
+        result = self.probe.run(existing)
+        if result["returncode"] not in (0, 24):
+            self.log.error("rsync probe failed: %s", result["stderr"])
+            return 1
+        result["deleted"] = self._outside_root_of(existing, result["deleted"])
+        self._log_probe(result, "snapshot_base_only")
+        total, transfer = result["total_bytes"], result["transfer_bytes"]
+        share = transfer / total if total else 0.0
+        self.log.info("base %s: source %.1f GiB, to write on the first run %.1f GiB (%.0f %%)",
+                      existing, total / 1024 ** 3, transfer / 1024 ** 3, 100 * share)
+        if SyncProbe.looks_like_copy(result):
+            agreed = self.prompt.yes_no("Use it as permanent base?", default=True)
+        else:
+            self.log.warning("more than a quarter of the source differs from %s - expected "
+                             "if the source changed on purpose (e.g. shrunk files), otherwise "
+                             "a wrong folder", existing)
+            if self.prompt.assume_yes and not accept_divergence:
+                self.log.error("refused with -y; add --accept-divergence to accept it")
+                return 1
+            agreed = accept_divergence or self.prompt.yes_no("Use it as base anyway?")
+        if not agreed:
+            self.log.info("nothing changed")
+            return 1
+        os.makedirs(self.settings.root, exist_ok=True)
+        self.config_set("base", existing)
+        self.log.info("stored: [snapshot] base = %s (never written; the next "
+                      "'mediatools snapshot run' links unchanged files to it)", existing)
+        return 0
+
+    def config_set(self, key: str, value: str) -> None:
+        """Store a value of the ``[snapshot]`` section.
+
+        Args:
+            key: Key.
+            value: Value.
+        """
+        Config(self.datadir).set_value("snapshot", key, value)
+
+    def _base_location(self, existing: str) -> bool:
+        """Check where a base candidate lies.
+
+        Args:
+            existing: Candidate folder.
+
+        Returns:
+            True if it is a folder on the backup disk that neither is nor
+            lies inside the snapshot root and does not overlap the source.
+        """
+        root = os.path.normpath(self.settings.root)
+        if not os.path.isdir(existing):
+            self.log.error("not a directory: %s", existing)
+            return False
+        if os.stat(existing).st_dev != os.stat(self.settings.disk).st_dev:
+            self.log.error("%s is not on the backup disk %s; hard links need one file system",
+                           existing, self.settings.disk)
+            return False
+        if existing == root or existing.startswith(root + os.sep):
+            self.log.error("%s lies in the snapshot root %s", existing, root)
+            return False
+        if FsCheck.nested(existing, self.settings.source):
+            self.log.error("%s and the source overlap", existing)
+            return False
+        return True
+
+    def _outside_root_of(self, base: str, paths: list[str]) -> list[str]:
+        """Like :meth:`_outside_root` for a candidate base.
+
+        Args:
+            base: Candidate base.
+            paths: Paths relative to it.
+
+        Returns:
+            The paths outside the snapshot root.
+        """
+        root = os.path.relpath(self.settings.root, base)
+        if root.startswith(".."):
+            return paths
+        return [p for p in paths if p.rstrip("/") != root and not p.startswith(root + "/")]
 
     def _sync_and_rotate(self, now: datetime) -> int:
         """Run ``rsnapshot sync`` and rotate the due levels.
@@ -466,10 +643,51 @@ class Snapshotter:
         if not os.path.isdir(root):
             self.log.error("snapshot root not available: %s (disk attached?)", root)
             return 1
-        for entry in sorted(os.scandir(root), key=lambda e: e.stat().st_mtime, reverse=True):
-            when = datetime.fromtimestamp(entry.stat().st_mtime)
-            self.log.info("  %-10s %s", entry.name, when.strftime("%Y-%m-%d %H:%M"))
+        for entry in self.listing.entries():
+            note = {"base": "  permanent base", "sync": "  newest run, not rotated yet"}
+            self.log.info("  %-10s %s%s", entry.name, entry.when.strftime("%Y-%m-%d %H:%M"),
+                          note.get(entry.kind, ""))
         self.log.info("free on disk: %.1f GiB", FsCheck.free_bytes(self.settings.disk) / 1024 ** 3)
         for level, when_text in sorted(self.schedule.load().items()):
             self.log.info("last %s rotation: %s", level, when_text)
         return 0
+
+    # -- ask ---------------------------------------------------------------
+    def running_pid(self) -> int | None:
+        """Return the process ID of a running rsnapshot of this configuration.
+
+        Returns:
+            The ID from rsnapshot's lock file if that process exists
+            (``/proc/<pid>``, also when it belongs to another user), else None.
+        """
+        try:
+            with open(self.conf.lock_file, encoding="utf-8") as handle:
+                pid = int(handle.read().strip() or 0)
+        except (OSError, ValueError):
+            return None
+        return pid if pid > 0 and os.path.isdir(f"/proc/{pid}") else None
+
+    def ask_ready(self) -> bool:
+        """Offer a run when the disk is there (for the start of a shell).
+
+        Prints one line and returns False when the disk or the snapshot
+        root is missing or a run is in progress; otherwise asks ``[y/N]``.
+
+        Returns:
+            True if the user wants a run now.
+        """
+        if not self.ismount(self.settings.disk):
+            print(f"mediatools: backup disk {self.settings.disk} not attached - no snapshot possible")
+            return False
+        if not os.path.isdir(self.settings.root):
+            print(f"mediatools: no snapshot root on the disk yet ({self.settings.root}) - "
+                  "see 'mediatools snapshot base' or 'init'")
+            return False
+        pid = self.running_pid()
+        if pid is not None:
+            print(f"mediatools: a snapshot run is in progress (pid {pid})")
+            return False
+        newest = [e for e in self.listing.entries() if e.kind != "base"]
+        last = newest[0].when.strftime("%Y-%m-%d %H:%M") if newest else "none yet"
+        return self.prompt.yes_no(f"Backup disk attached (last snapshot: {last}). "
+                                  "Start a snapshot run?")

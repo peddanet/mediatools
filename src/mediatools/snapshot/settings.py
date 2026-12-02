@@ -18,6 +18,8 @@ class SnapshotSettings:
         retain: ``(level, count)`` from the most to the least frequent level.
         exclude: rsync exclude patterns.
         max_deletions: Abort threshold for files removed from the mirror.
+        base: Permanent base on the disk (an unchanged copy of the source
+            that every run links unchanged files to), or an empty text.
     """
 
     source: str
@@ -26,6 +28,7 @@ class SnapshotSettings:
     retain: tuple[tuple[str, int], ...]
     exclude: tuple[str, ...]
     max_deletions: int
+    base: str = ""
 
     LEVELS = ("alpha", "beta", "gamma", "delta")
     PERIOD_DAYS = {"beta": 7, "gamma": 30, "delta": 365}
@@ -68,9 +71,14 @@ class SnapshotSettings:
             raise SystemExit("Error: [snapshot] retain_alpha must be at least 1")
         exclude = tuple(p.strip() for p in config.get("snapshot", "exclude").split(",")
                         if p.strip())
-        return cls(source=source, disk=disk, root=os.path.join(disk, relative),
-                   retain=tuple(retain), exclude=exclude,
-                   max_deletions=config.integer("snapshot", "max_deletions"))
+        root = os.path.join(disk, relative)
+        base = config.path_value("snapshot", "base") or ""
+        # the root may lie inside the base (one encrypted folder holds both), not the reverse
+        if base and (base == os.path.normpath(root) or base.startswith(os.path.normpath(root) + os.sep)):
+            raise SystemExit("Error: [snapshot] base must not be the snapshot root or lie "
+                             f"inside it, found {base!r}")
+        return cls(source=source, disk=disk, root=root, retain=tuple(retain), exclude=exclude,
+                   max_deletions=config.integer("snapshot", "max_deletions"), base=base)
 
     def mirror(self, base: str) -> str:
         """Return where the source lives inside a snapshot directory.
@@ -86,3 +94,25 @@ class SnapshotSettings:
             Absolute path of the mirrored source inside ``base``.
         """
         return os.path.join(base, "localhost", self.source.lstrip(os.sep))
+
+    def base_links(self) -> str:
+        """Return the directory that rsync gets as additional ``--link-dest``.
+
+        rsync looks for ``<dir>/<source path>/<file>`` because rsnapshot
+        runs it with ``--relative``; the base itself holds ``<file>``
+        directly. The directory therefore contains the source path as
+        folders whose last one is a symbolic link to the base (see
+        :meth:`base_anchor`).
+
+        Returns:
+            ``<root>/.base/localhost``.
+        """
+        return os.path.join(self.root, ".base", "localhost")
+
+    def base_anchor(self) -> str:
+        """Return the symbolic link that points to the base.
+
+        Returns:
+            ``<root>/.base/localhost/<source path>``.
+        """
+        return os.path.join(self.base_links(), self.source.lstrip(os.sep))

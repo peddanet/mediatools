@@ -5,6 +5,41 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-02
+
+### Added
+- `snapshot base FOLDER`: names an existing copy of the source on the disk
+  as permanent base (`[snapshot] base`). The base is never written,
+  renamed, moved or copied: every run gives rsync a second `--link-dest`
+  to it, so files unchanged since the base are hard links to it, from the
+  first run on. A read-only probe compares it with the source first; up to
+  a quarter of difference the default answer is yes, above it the numbers
+  are shown and the default is no (with `-y` only together with
+  `--accept-divergence`). The snapshot root may lie inside the base (one
+  encrypted folder holds both); the first run on a base skips the deletion
+  limit, because nothing is removed anywhere.
+- `snapshot restore STATE [PATH]`: copies a state (`base`, `alpha.0`,
+  `stand0` ...) or a file or folder of it back with `rsync -aH`, hard
+  links kept; `--target FOLDER` instead of the source, `--update` keeps
+  newer files, `--dry-run` only shows, `--delete` asks before it removes
+  what the state lacks (excluded files of the target stay).
+- `snapshot ask` for `~/.bashrc`: one line when the disk is not attached,
+  no snapshot root exists or a run is in progress; otherwise
+  `Start a snapshot run? [y/N]`. Silent without a terminal or without
+  `[snapshot]` settings; no log file unless a run starts.
+- `snapshot list`: the states, one tab-separated line each (name, kind,
+  time, folder).
+- GUI *Jobs > snapshot...* is a window of its own: the states with kind
+  and time (base last), *Run snapshot* (dry run), *Check*, *Set base...*,
+  *Open* (file manager) and a restore form (path inside the source, dry
+  run, keep newer files, remove what the state lacks, to another folder);
+  every action is a command line in its output pane.
+
+### Changed
+- `snapshot status` lists only the states of the source (and the base)
+  instead of every entry of the snapshot root.
+- Settings > Snapshot shows `[snapshot] base` read-only.
+
 ## [1.28.5] - 2026-12-01
 
 ### Fixed
