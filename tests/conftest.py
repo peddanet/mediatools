@@ -4,7 +4,9 @@ The tests never touch the real desktop or session (dev-conventions,
 handover v8): :func:`pytest_configure` gives the whole run its own runtime
 folder and a Wayland display name that does not exist, and keeps the X
 display only when ``tools/check.sh`` started the run on its virtual display
-(``MEDIATOOLS_XVFB=1``, Xvfb). Every test gets its own data folders
+(``MEDIATOOLS_XVFB=1``, Xvfb). Git in the tests reads neither the user's
+nor the system's configuration (since 1.30.0: a global ``tag.gpgsign`` or
+``commit.gpgsign`` made every test tag fail without a terminal). Every test gets its own data folders
 (:func:`datadir`). Waits for child processes have a time limit
 (:data:`CHILD_TIMEOUT`).
 """
@@ -38,6 +40,8 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(prefix="mediatools-test-run-")
     if os.environ.get("MEDIATOOLS_XVFB") != "1":
         os.environ.pop("DISPLAY", None)
+    os.environ["GIT_CONFIG_GLOBAL"] = os.devnull       # git-config(1): replaces ~/.gitconfig for the run
+    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"            # and skips /etc/gitconfig
 
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None

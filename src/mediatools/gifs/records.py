@@ -23,7 +23,10 @@ class GifRecords:
     * ``committed`` - the GIF was removed (or replaced by a link to the
       video),
     * ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
-      ``reason`` says why,
+      ``reason`` says why (``taken``: an ``x.mp4`` exists that failed the
+      check of :meth:`GifConverter.adopt` - ``taken: checked, ...`` - or was
+      not checked yet by a release before 1.30.0); a ``converted`` row with
+      the reason ``adopted: ...`` took over an existing ``x.mp4`` (since 1.30.0),
     * ``rejected`` - the video was rejected in the review and deleted, the
       GIF stays and is not converted again while it is unchanged (since 1.28.0).
 

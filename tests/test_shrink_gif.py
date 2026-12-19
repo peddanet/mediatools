@@ -53,11 +53,13 @@ def test_gif_run_and_accept(tmp_path: Path, capsys: pytest.CaptureFixture) -> No
     assert main(args) == 0
     out = output(capsys)
     assert "mode: GIFs to AV1 videos next to them" in out and "encoding up to 2 GIFs at the same time" in out
-    assert "converted: 2 |" in out and "smaller than 64x64: 1" in out and "│ gif " in out
+    assert "converted: 2 (of them 0 existing x.mp4 adopted) |" in out
+    assert "smaller than 64x64: 1" in out and "│ gif " in out
     assert os.stat(root / "b/copy.mp4").st_ino == os.stat(root / "a/g1.mp4").st_ino
     assert GifRecords(str(root / "b")).all()["tiny.gif"]["status"] == "small"
     assert main(args) == 0                                                # resumed: nothing left
-    assert "converted: 0 | left out before (converted earlier or failed): 3" in output(capsys)
+    assert "converted: 0 (of them 0 existing x.mp4 adopted) | left out before (converted earlier or failed): 3" \
+        in output(capsys)
     assert main(["shrink", str(root), "--media", "gif", "--accept", "--min-size", "1K", "--yes"]) == 0
     out = output(capsys)
     assert "3 name(s) deleted" in out
@@ -147,7 +149,7 @@ def test_complete_records_refusals_and_skips_aborts(tmp_path: Path) -> None:
                        "interrupted: stopped by the user")
     assert not GifRecords(str(tmp_path / "i")).all()
     shrinker, gif = shrinker_for(tmp_path / "t", (True, ""))
-    (tmp_path / "t/x.mp4").write_bytes(b"mine")
+    (tmp_path / "t/x.mp4").symlink_to("elsewhere.mp4")                  # since 1.30.0: a regular x.mp4 is checked
     assert shrinker._prepare(str(gif), 5000) is None                                # pylint: disable=W0212
     assert GifRecords(str(tmp_path / "t")).all()["x.gif"]["status"] == "taken"
     assert shrinker._prepare(str(tmp_path / "t/other.gif"), 1) is None             # pylint: disable=W0212
