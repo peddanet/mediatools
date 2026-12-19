@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-19
+
 ### Added
 - GIFs that show a single image are no longer converted: a GIF with
   exactly one frame, or whose decoded frames are all equal (compared
