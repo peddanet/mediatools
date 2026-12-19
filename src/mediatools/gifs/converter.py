@@ -267,6 +267,51 @@ class GifConverter:
             return f"larger: video not smaller than the GIF ({before / 1e6:.1f} MB -> {after / 1e6:.1f} MB)"
         return ""
 
+    CHECKED = "taken: checked"
+    """Start of the reason of a GIF whose existing ``x.mp4`` was checked and not adopted (since 1.30.0)."""
+
+    def adopt(self, gif: str, video: str,  # pylint: disable=too-many-return-statements
+              on_progress: Progress | None = None) -> str:
+        """Check whether an existing ``x.mp4`` is this GIF's video (since 1.30.0).
+
+        The same checks as for a new conversion: the GIF would be converted
+        at all (not too small, not transparent); the video decodes
+        completely and has as many frames as the decoded GIF; its size is
+        the GIF's (or the GIF's padded to even numbers, as the encoder does);
+        it is smaller than the GIF. Nothing is written.
+
+        Args:
+            gif: The GIF.
+            video: The existing video.
+            on_progress: Called with the done share (0..1), or None.
+
+        Returns:
+            "" if the video can stand for the GIF, else the reason: ``small: ...``,
+            ``transparent: ...``, ``interrupted: ...`` or ``taken: checked, ...``.
+        """
+        report = on_progress or (lambda _share: None)
+        reason = self.refusal(gif)
+        if reason:
+            return reason
+        report(0.1)
+        want = self.decoded_frames(gif)
+        report(0.5)
+        got = self.decoded_frames(video)
+        report(0.9)
+        if self.stopped():
+            return "interrupted: stopped by the user"
+        if not got:
+            return f"{self.CHECKED}, the existing x.mp4 does not decode"
+        if got != want:
+            return f"{self.CHECKED}, the existing x.mp4 has {got} frame(s), the GIF {want}"
+        width, height = self.dimensions(gif)
+        size = self.dimensions(video)
+        if size not in ((width, height), (width + width % 2, height + height % 2)):
+            return f"{self.CHECKED}, the existing x.mp4 is {size[0]}x{size[1]} pixels, the GIF {width}x{height}"
+        if os.path.getsize(video) >= os.path.getsize(gif):
+            return f"{self.CHECKED}, the existing x.mp4 is not smaller than the GIF"
+        return ""
+
     def convert(self, gif: str, target: str, on_progress: Progress | None = None) -> tuple[bool, str]:
         """Encode a GIF and keep the video only if it passes every check.
 

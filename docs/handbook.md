@@ -1944,8 +1944,18 @@ decision was made by eye. Every frame keeps its display time
 
 A video is kept only if it decodes, has exactly as many frames as the GIF
 and is **smaller**. GIFs with transparent pixels are not converted - MP4
-video has no transparency (status `transparent`). An existing `x.mp4` that
-was not written by this command is never overwritten (status `taken`).
+video has no transparency (status `transparent`). An existing `x.mp4` is
+never overwritten. Since 1.30.0 it is checked instead: if it decodes
+completely, has as many frames as the decoded GIF, the GIF's width and
+height (or those padded to even numbers, as the encoder does) and is
+smaller than the GIF, it is adopted as the conversion (status `converted`,
+reason `adopted: ...`) and the GIF waits for accept like any other.
+Otherwise the GIF stays with status `taken` and a reason
+`taken: checked, ...` that names the failed check (frames, size,
+decoding); the video is not touched. Such a GIF is checked again only when
+its size changes, its `x.mp4` is gone, or with `--retry-failed`. GIFs
+recorded `taken` by a release before 1.30.0 (reason `taken: a file with the
+video's name exists already`) are checked once by the next run.
 Results are stored per folder in the table `gifs` of the shrink database
 (`[shrink] db_name`): name, size, SHA-256, video name and size, status
 (`converted`, `committed`, `small`, `transparent`, `larger`, `failed`, `taken`,
@@ -1960,7 +1970,10 @@ gives every name its `.mp4` name as a hard link of the one video, and
 `--commit` removes all names together - each by the rule of its own folder
 (see below). Removing only some names would free nothing. If one name lies
 in a folder of the downloader with a `medias` table, the whole file is left
-alone. If the `.mp4` name of any name is taken, the file is not converted.
+alone. If the `.mp4` names of several names are different files, or one
+is a symbolic link, the file is not converted (status `taken`, reason
+`taken: checked, ...`); if they are one video, it is checked as above and
+every name without its `.mp4` name gets a hard link of it.
 
 **Origin of a folder.** Downloaders decide by their own records whether a
 file is already there; a GIF that disappears must not make them fetch it
@@ -2004,7 +2017,8 @@ each of them, one line `reason<TAB>GIF`.
 | `rejected` | rejected in the review | nothing - it stays a GIF |
 | `rejected under another name of the same data - finish it with Reject` | a reject did not reach every name | *Reject* it again |
 | `left alone by design: folder of a downloader with a medias table` | see "Origin of a folder" | nothing |
-| `not converted (taken)`, `(transparent)`, `(small)`, `(larger)`, `(failed)` | the conversion did not make a video | see the status in `--convert` |
+| `not converted (taken)` | an `x.mp4` exists that is not this GIF's video (checked since 1.30.0; the report and the database name the failed check) | look at the two files; if the `x.mp4` can go, delete it - the next run converts the GIF |
+| `not converted (transparent)`, `(small)`, `(larger)`, `(failed)` | the conversion did not make a video | see the status in `--convert` |
 | `not a GIF of this job (gone, or smaller than the job's --min-size)` | a GIF named with `--accept-gif` is not in the job's set | check the path |
 | `GIF gone`, `video missing`, `a name of the GIF or its .mp4 name is gone` | a file was removed after the conversion | *Reject* keeps the GIF; a later `shrink --media gif` does not convert a GIF with a `converted` row again by itself |
 | `GIF changed since conversion (size)` / `(content)` | the GIF is not the file that was converted | as above |
@@ -2625,6 +2639,7 @@ instead of opening windows on the desktop.
 | `test_check_cache.py` | `check.sh` checks a tree in full once; `CHECK_FULL=1`, CI or a change run in full; no cache without `.git` |
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
+| `test_release_1300.py` | an existing `x.mp4` checked: every reason (decoding, frames, padded size, not smaller, refusal, abort); candidates (one regular file for all names, not a link, not the GIF itself); old `taken` rows planned once, checked ones only when changed or the video is gone; `gif --convert` and `shrink --media gif` adopt, link further names, record the reason, never touch a foreign video; accept removes an adopted GIF |
 | `test_release_1285.py` | accept: free `.mp4` name for a further name (`x.webp.mp4`, `~2`), every reason a GIF stays, error reason, plan and result blocks with the report, `--accept-gif` (only the named GIFs, explained misses, outside the tree refused); `--reject-all`; job description and counts by status; review buttons for selection, folder row and job; argument length limit; new options not in the job form |
 | `test_release_1284.py` | review decides like accept (a rejected name of the same data), reject with the job folder finds names outside `[collection] root`, a partial reject finished, a GIF outside the tree refused; a further name with a taken `.mp4` name (since 1.28.5: replaced as `<name>.mp4`) |
 | `test_release_1283.py` | progress line of the accept step (interval, figures, time left, GIF in work) and the heartbeat of the search for further names |

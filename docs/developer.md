@@ -309,8 +309,8 @@ loops.
 
 | Class | Responsibility |
 |---|---|
-| `GifCommand` | the command `gif`: scan (one item per inode with all its names, largest first, origin and row per name), report, `--convert` in a thread pool (each job runs ffmpeg), `--commit` via `GifCommitter`; recognises GIFs downloaded again by their digest (since 1.20.0); holds a `SleepInhibitor` lock during `--convert` and `--commit` (since 1.21.0); signal contract of `Shrinker.on_signal` (`on_signal`, flags `stop`/`abort`, since 1.22.0); `commit(..., only)` accepts named GIFs only (`--accept-gif`), `not_waiting` gives the reason a GIF is not taken, `explain`/`not_done` write the blocks "will NOT be removed" and "NOT DONE" and the report `accept-not-done_*.txt` (since 1.28.5) |
-| `GifConverter` | ffmpeg/ffprobe in a session of their own (`start_new_session`), `abort()` kills them; minimum size 64 x 64 (SVT-AV1); transparency (`alphaextract` + `signalstats` YMIN < 255), SVT-AV1 4:2:0 CRF 30 to a hidden temporary name, full decode and frame count, size check, `os.replace` |
+| `GifCommand` | the command `gif`: scan (one item per inode with all its names, largest first, origin and row per name), report, `--convert` in a thread pool (each job runs ffmpeg), `--commit` via `GifCommitter`; recognises GIFs downloaded again by their digest (since 1.20.0); holds a `SleepInhibitor` lock during `--convert` and `--commit` (since 1.21.0); signal contract of `Shrinker.on_signal` (`on_signal`, flags `stop`/`abort`, since 1.22.0); `commit(..., only)` accepts named GIFs only (`--accept-gif`), `not_waiting` gives the reason a GIF is not taken, `explain`/`not_done` write the blocks "will NOT be removed" and "NOT DONE" and the report `accept-not-done_*.txt` (since 1.28.5); `existing_video` finds an `x.mp4` to check, `link_names` links it to every name, `pending` plans unchecked `taken` GIFs once (since 1.30.0) |
+| `GifConverter` | ffmpeg/ffprobe in a session of their own (`start_new_session`), `abort()` kills them; minimum size 64 x 64 (SVT-AV1); transparency (`alphaextract` + `signalstats` YMIN < 255), SVT-AV1 4:2:0 CRF 30 to a hidden temporary name, full decode and frame count, size check, `os.replace`; `adopt` runs the same checks on an existing `x.mp4` without writing (`CHECKED` = start of its reason, since 1.30.0) |
 | `OriginFinder` | origin of a folder by the nearest downloader database above it (`medias`, `campaign`, `plain`), read-only, cached per folder |
 | `GifRecords` | table `gifs` in the folder's shrink database; SHA-256 of a file |
 | `GifRejecter` | `shrink --media gif --reject`: finds every name of the GIFs in the collection, deletes each `.mp4` name if it is the recorded video, marks every name `rejected` (since 1.28.0); `reject_all`/`everything` for `--reject-all`, `apply` shared by both (since 1.28.5) |
@@ -318,8 +318,8 @@ loops.
 | `ReviewJobs`, `JobResults` | every remembered shrink job (`JobRegistry`) with the waiting GIFs of its set; video jobs and missing folders get a note; distinct total of all jobs (since 1.28.1); `JobResults.counts` (GIF names by status, from `ReviewList.counts`) and `describe()` - what the job does and did (since 1.28.5) |
 | `CommitProgress` | progress line of the accept step every 5 s: GIFs and GB checked of all, GB freed, rate, time left, GIF in work (since 1.28.3) |
 | `GifCommitter` | steps per inode with all scanned names; further names of the inode (e.g. `_flat`), plan as JSON, checked removal (`check` names the reason, since 1.28.5; every name still the same inode, every `.mp4` name the same video): further names replaced by `.mp4` hard links, under `<name>.mp4` / `<name>~N.mp4` if the plain name belongs to another file (`video_target`, since 1.28.5), symlink for folders of the `campaign` downloader, delete elsewhere; `missed` callback for every GIF that stays |
-| `GifShrinker` | `shrink --media gif`: subclass of `Shrinker` - planning from the GIF scan, `_prepare`/`_complete` per GIF (records in `gifs`, no `files`/`failures`), own summary; background, signals, stop/reload, queue, display, result table and ledger are inherited (since 1.23.0) |
-| `GifEncoder` | encoder interface of `Shrinker` (`encode`, `failure`, `abort`, `clone`) around `GifConverter`, one per parallel slot |
+| `GifShrinker` | `shrink --media gif`: subclass of `Shrinker` - planning from the GIF scan, `_prepare`/`_complete` per GIF (records in `gifs`, no `files`/`failures`), own summary; background, signals, stop/reload, queue, display, result table and ledger are inherited (since 1.23.0); `_prepare` hands an existing `x.mp4` to the step instead of recording `taken`, `adopting` marks it, `_complete` counts `adopted` and keeps it out of the speed measurement (since 1.30.0) |
+| `GifEncoder` | encoder interface of `Shrinker` (`encode`, `failure`, `abort`, `clone`) around `GifConverter`, one per parallel slot; `encode` checks (`adopt`) instead of encoding when the target exists (since 1.30.0) |
 
 `Shrinker.mode_text()` and `Shrinker.NOUN` (since 1.23.0) are the only
 changes in `Shrinker` for this: texts that the GIF run overrides; the video
@@ -588,7 +588,11 @@ handover v8): `tests/conftest.py` gives the run its own
 `XDG_RUNTIME_DIR` (temporary folder) and a `WAYLAND_DISPLAY` name that
 does not exist, drops `DISPLAY` unless `tools/check.sh` set up Xvfb
 (`MEDIATOOLS_XVFB=1`), and gives every test its own data folders
-(`MEDIATOOLS_HOME`, `XDG_*_HOME`). Every wait for a child process has a
+(`MEDIATOOLS_HOME`, `XDG_*_HOME`). Git in the tests reads neither
+`~/.gitconfig` nor `/etc/gitconfig` (`GIT_CONFIG_GLOBAL=/dev/null`,
+`GIT_CONFIG_NOSYSTEM=1`, since 1.30.0): with a global `tag.gpgsign` git
+wants a tag message from an editor, and every test tag failed without a
+terminal. Every wait for a child process has a
 time limit (`CHILD_TIMEOUT`, 300 s): on timeout the child is killed and
 the test fails with its output instead of blocking the run.
 

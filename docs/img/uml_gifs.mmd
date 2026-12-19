@@ -15,6 +15,8 @@ classDiagram
     -_returned(records, path, row, log)
     +report(items, log)
     +pending(item, retry_failed)
+    +existing_video(item)
+    +link_names(item, video)
     +record_all(item, values)
     -_convert_one(item)
     -_convert_item(item)
@@ -79,6 +81,7 @@ classDiagram
     +transparent(path)
     +refusal(gif)
     -_encode(gif, tmp, report)
+    +adopt(gif, video, on_progress)
     +convert(gif, target, on_progress)
   }
   class OriginFinder {
@@ -207,6 +210,7 @@ classDiagram
   GifCommitter ..> OriginFinder
   GifCommitter ..> Step
   Step ..> StepName
+  GifRecords ..> GifConverter
   GifRecords ..> Name
   GifRejecter --> GifCommand
   GifRejecter ..> GifRecords
