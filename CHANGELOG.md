@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-19
+
 ### Fixed
 - The tests no longer read the user's or the system's git configuration
   (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`). With a global
