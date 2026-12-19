@@ -37,6 +37,7 @@ class JobResults:
     STATES = (("converted", "converted, waiting for accept or reject"), ("committed", "accepted (GIF removed)"),
               ("rejected", "rejected (GIF kept, video deleted)"),
               ("taken", "not converted: an x.mp4 exists that is not this GIF's video (.mp4 name taken)"),
+              ("still", "not converted: a single image (stay GIFs)"),
               ("transparent", "not converted: transparent (stay GIFs)"),
               ("small", "not converted: smaller than 64x64"), ("larger", "not converted: video not smaller"),
               ("failed", "conversion failed"))

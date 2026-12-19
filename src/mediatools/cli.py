@@ -515,7 +515,7 @@ class Cli:
         config = Config()
         root = self._dir(config.require_path("collection", "root", args.path))
         self._need("ffmpeg", "ffprobe")
-        if args.reject or args.reject_all:
+        if args.reject or args.reject_all or args.reject_still:
             return GifShrinker.reject(self._dir, root, args)
         if args.accept or args.accept_gif:
             return GifShrinker.accept(self._dir, root, args)

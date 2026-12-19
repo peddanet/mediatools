@@ -107,7 +107,7 @@ class GifShrinker(Shrinker):
 
     NOUN = "GIFs"
     LABELS = {"converted": "gif", "transparent": "TRANSP", "small": "SMALL", "larger": "LARGER",
-              "failed": "FAILED", "taken": "TAKEN"}
+              "failed": "FAILED", "taken": "TAKEN", "still": "STILL"}
 
     # pylint: disable-next=too-many-arguments,too-many-positional-arguments
     def __init__(self, root: str, logger, opts: ShrinkOptions, command: GifCommand,
@@ -268,10 +268,11 @@ class GifShrinker(Shrinker):
         counts = self.counts
         self.log.info("=" * 70)
         self.log.info("converted: %i (of them %i existing x.mp4 adopted) | left out before (converted earlier "
-                      "or failed): %i | transparent: %i | smaller than 64x64: %i | video not smaller: %i "
-                      "| .mp4 name taken (existing x.mp4 not this GIF's video): %i | failed: %i",
-                      counts["converted"], counts["adopted"], self.stats["skipped"], counts["transparent"],
-                      counts["small"], counts["larger"], counts["taken"], counts["failed"])
+                      "or failed): %i | single image (stays a GIF): %i | transparent: %i | smaller than 64x64: %i "
+                      "| video not smaller: %i | .mp4 name taken (existing x.mp4 not this GIF's video): %i "
+                      "| failed: %i", counts["converted"], counts["adopted"], self.stats["skipped"],
+                      counts["still"], counts["transparent"], counts["small"], counts["larger"], counts["taken"],
+                      counts["failed"])
         self.log.info("%.1f GB will be free after 'mediatools shrink --media gif --accept' (the GIFs stay "
                       "until then)", counts["saved"] / 1e9)
         if self.flags["stop"]:
@@ -298,6 +299,10 @@ class GifShrinker(Shrinker):
         cmd.add_argument("--reject", action="append", metavar="GIF",
                          help="with --media gif: keep this converted GIF and delete its video; it is not "
                               "converted again (repeatable); asks first unless --yes")
+        cmd.add_argument("--reject-still", action="store_true",
+                         help="with --media gif: once, for GIFs converted before 1.31.0 - delete the video of "
+                              "every converted GIF below PATH that is a single image (one frame or all frames "
+                              "equal); the GIF stays, status 'still'; asks first unless --yes")
         cmd.add_argument("--reject-all", action="store_true",
                          help="with --media gif: --reject for every converted GIF below PATH (from --min-size "
                               "on); asks first unless --yes")
@@ -353,12 +358,17 @@ class GifShrinker(Shrinker):
         Returns:
             Exit code of :meth:`GifRejecter.reject`, or 2 with wrong options.
         """
-        if args.media != "gif" or args.accept or args.accept_gif or (args.reject and args.reject_all):
-            print("--reject / --reject-all work with --media gif, one of them, and not together with --accept")
+        if args.media != "gif" or args.accept or args.accept_gif or \
+                sum(map(bool, (args.reject, args.reject_all, args.reject_still))) > 1:
+            print("--reject / --reject-all / --reject-still work with --media gif, one of them, and not "
+                  "together with --accept")
             return 2
         log = RunLog("gif").logger
         command = GifCommand(directory)
         rejecter = GifRejecter(command, log)
+        if args.reject_still:
+            return rejecter.reject_still(command.search_root(root), root, args.min_size or 0,
+                                         Prompt(assume_yes=args.yes))
         if args.reject_all:
             return rejecter.reject_all(command.search_root(root), root, args.min_size or 0,
                                        Prompt(assume_yes=args.yes))

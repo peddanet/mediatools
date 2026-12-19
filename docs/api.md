@@ -9622,6 +9622,24 @@ Returns:
     True if the alpha channel falls below 255 anywhere.
 ~~~
 
+**`still`**
+
+~~~text
+still(self, path: str) -> bool
+
+Tell whether a GIF shows only one image (since 1.31.0).
+
+Every frame is decoded and hashed (``ffmpeg -f framemd5``); the GIF
+is a still image if it has exactly one frame or all decoded frames
+are equal, whatever their display times. Exact, no threshold.
+
+Args:
+    path: GIF.
+
+Returns:
+    True for a still image; False otherwise and if it does not decode.
+~~~
+
 **`refusal`**
 
 ~~~text
@@ -9633,7 +9651,8 @@ Args:
     gif: Source GIF.
 
 Returns:
-    ``small: ...``, ``transparent: ...``, ``interrupted: ...`` or "".
+    ``small: ...``, ``transparent: ...``, ``still: ...`` (since
+    1.31.0), ``interrupted: ...`` or "".
 ~~~
 
 **`_encode`**
@@ -9807,7 +9826,8 @@ touched. Statuses:
   still there,
 * ``committed`` - the GIF was removed (or replaced by a link to the
   video),
-* ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
+* ``small``, ``still`` (a single image, since 1.31.0), ``transparent``,
+  ``larger``, ``failed``, ``taken`` - not converted;
   ``reason`` says why (``taken``: an ``x.mp4`` exists that failed the
   check of :meth:`GifConverter.adopt` - ``taken: checked, ...`` - or was
   not checked yet by a release before 1.30.0); a ``converted`` row with
@@ -10026,6 +10046,28 @@ Returns:
     Exit code of :meth:`reject`.
 ~~~
 
+**`reject_still`**
+
+~~~text
+reject_still(self, root: str, job: str, min_size: int, prompt: Prompt) -> int
+
+Take back the conversions of still images (``--reject-still``, since 1.31.0).
+
+Every converted GIF of the job that is waiting for accept is decoded
+once (:meth:`GifConverter.still`); for each single image the video
+is deleted and the GIF stays, with status ``still``. Accepted GIFs
+are gone and cannot be checked.
+
+Args:
+    root: Tree searched for every name of the GIFs' data.
+    job: Job folder.
+    min_size: Smallest GIF size of the job in bytes.
+    prompt: Asks before anything is deleted.
+
+Returns:
+    Exit code of :meth:`apply`.
+~~~
+
 **`reject`**
 
 ~~~text
@@ -10047,7 +10089,14 @@ Returns:
 **`apply`**
 
 ~~~text
-apply(self, items: list[Item], unknown: list[str], prompt: Prompt) -> int
+apply(
+    self,
+    items: list[Item],
+    unknown: list[str],
+    prompt: Prompt,
+    status: str = 'rejected',
+    reason: str | None = None,
+) -> int
 
 Show the plan, ask, then reject the GIFs.
 
@@ -10055,6 +10104,8 @@ Args:
     items: Scan items to reject.
     unknown: Named paths that are no such GIF (reported, counted as not changed).
     prompt: Asks before anything is deleted.
+    status: Status the GIFs get (``still`` for :meth:`reject_still`, since 1.31.0).
+    reason: Reason recorded with it; None for :attr:`REASON`.
 
 Returns:
     0 done or declined, 1 if a path was not a converted GIF or a
@@ -19644,7 +19695,9 @@ Attributes:
     saved: Called after *Save* with the names of the written keys and
         all values as they are in the file now.
     ask: Yes/no question (title, text) -> yes.
-    choose_folder: Folder chooser (start folder) -> folder or empty.
+    choose_folder: Folder chooser (start folder) -> folder or empty
+        (Tk may answer *Cancel* with an empty tuple; since 1.30.0 that
+        becomes an empty text).
     programs: Programs that declare a MIME type -> ``(name, command)``
         pairs (:class:`MimeApps`).
 ~~~

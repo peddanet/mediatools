@@ -5,6 +5,22 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-19
+
+### Added
+- GIFs that show a single image are no longer converted: a GIF with
+  exactly one frame, or whose decoded frames are all equal (compared
+  exactly with `ffmpeg -f framemd5`, display times ignored), stays a GIF
+  with status `still`. This holds for a new conversion and for an existing
+  `x.mp4` next to such a GIF (it is neither adopted nor touched). The run
+  summary counts them (`single image (stays a GIF)`), the review window
+  explains the status.
+- `shrink --media gif --reject-still`: once, for GIFs converted before
+  this release - decodes every converted GIF below PATH that waits for
+  accept and takes back the conversion of each single image (its videos
+  are deleted, the GIF stays, status `still`), with a progress line every
+  5 s. Accepted GIFs are gone and cannot be checked.
+
 ## [1.30.0] - 2026-12-19
 
 ### Fixed
