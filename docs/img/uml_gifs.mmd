@@ -79,6 +79,7 @@ classDiagram
     +decoded_frames(path)
     +dimensions(path)
     +transparent(path)
+    +still(path)
     +refusal(gif)
     -_encode(gif, tmp, report)
     +adopt(gif, video, on_progress)
@@ -112,8 +113,9 @@ classDiagram
     +video_ok(path, size)
     +everything(root, job, min_size)
     +reject_all(root, job, min_size, prompt)
+    +reject_still(root, job, min_size, prompt)
     +reject(root, paths, prompt)
-    +apply(items, unknown, prompt)
+    +apply(items, unknown, prompt, status, reason)
   }
   class JobResults {
     +entry
@@ -213,6 +215,7 @@ classDiagram
   GifRecords ..> GifConverter
   GifRecords ..> Name
   GifRejecter --> GifCommand
+  GifRejecter ..> GifConverter
   GifRejecter ..> GifRecords
   GifRejecter ..> Item
   GifRejecter ..> OriginFinder

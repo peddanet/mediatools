@@ -4,9 +4,11 @@ from __future__ import annotations
 import logging
 import os
 import stat
+import time
 
 from mediatools.core.prompt import Prompt
 from mediatools.gifs.command import GifCommand, Item
+from mediatools.gifs.converter import GifConverter
 from mediatools.gifs.origin import OriginFinder
 from mediatools.gifs.records import GifRecords
 
@@ -29,6 +31,8 @@ class GifRejecter:
     """
 
     REASON = "rejected in the review"
+    HEARTBEAT = 5.0
+    """Seconds between progress lines of :meth:`reject_still`."""
 
     def __init__(self, command: GifCommand, log: logging.Logger):
         """Store the helpers.
@@ -140,6 +144,37 @@ class GifRejecter:
         """
         return self.apply(self.everything(root, job, min_size), [], prompt)
 
+    def reject_still(self, root: str, job: str, min_size: int, prompt: Prompt) -> int:
+        """Take back the conversions of still images (``--reject-still``, since 1.31.0).
+
+        Every converted GIF of the job that is waiting for accept is decoded
+        once (:meth:`GifConverter.still`); for each single image the video
+        is deleted and the GIF stays, with status ``still``. Accepted GIFs
+        are gone and cannot be checked.
+
+        Args:
+            root: Tree searched for every name of the GIFs' data.
+            job: Job folder.
+            min_size: Smallest GIF size of the job in bytes.
+            prompt: Asks before anything is deleted.
+
+        Returns:
+            Exit code of :meth:`apply`.
+        """
+        candidates = self.everything(root, job, min_size)
+        self.log.info("checking %i converted GIF(s) for single images - each is decoded once", len(candidates))
+        stills, last = [], time.monotonic()
+        for number, item in enumerate(candidates, 1):
+            if self.command.converter.still(item["path"]):
+                stills.append(item)
+            if time.monotonic() - last >= self.HEARTBEAT or number == len(candidates):
+                last = time.monotonic()
+                self.log.info("  %i of %i checked, %i single image(s)", number, len(candidates), len(stills))
+        if not stills:
+            self.log.info("no single image among the converted GIFs - nothing to change")
+            return 0
+        return self.apply(stills, [], prompt, "still", GifConverter.STILL)
+
     def reject(self, root: str, paths: list[str], prompt: Prompt) -> int:
         """Reject GIFs: delete their videos, mark them ``rejected``.
 
@@ -161,13 +196,16 @@ class GifRejecter:
         items, unknown = self.items(root, paths)
         return self.apply(items, unknown, prompt)
 
-    def apply(self, items: list[Item], unknown: list[str], prompt: Prompt) -> int:
+    def apply(self, items: list[Item], unknown: list[str], prompt: Prompt,  # pylint: disable=too-many-locals
+              status: str = "rejected", reason: str | None = None) -> int:
         """Show the plan, ask, then reject the GIFs.
 
         Args:
             items: Scan items to reject.
             unknown: Named paths that are no such GIF (reported, counted as not changed).
             prompt: Asks before anything is deleted.
+            status: Status the GIFs get (``still`` for :meth:`reject_still`, since 1.31.0).
+            reason: Reason recorded with it; None for :attr:`REASON`.
 
         Returns:
             0 done or declined, 1 if a path was not a converted GIF or a
@@ -201,7 +239,7 @@ class GifRejecter:
                 continue
             for name in item["names"]:
                 folder, base = os.path.split(name["path"])
-                self.command.records(folder).set_status(base, "rejected", self.REASON)
-            self.log.info("rejected: %s", item["path"])
-        self.log.info("done: %i rejected, %i not changed", len(items) + len(unknown) - failed, failed)
+                self.command.records(folder).set_status(base, status, reason or self.REASON)
+            self.log.info("%s: %s", status, item["path"])
+        self.log.info("done: %i %s, %i not changed", len(items) + len(unknown) - failed, status, failed)
         return 1 if failed else 0

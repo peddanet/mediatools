@@ -213,6 +213,28 @@ class GifConverter:
         values = [int(v) for v in re.findall(r"YMIN=(\d+)", result.stdout + result.stderr)]
         return any(v < 255 for v in values)
 
+    STILL = "still: a single image (one frame, or all frames equal) - stays a GIF"
+    """Reason of a GIF that shows only one image (since 1.31.0)."""
+
+    def still(self, path: str) -> bool:
+        """Tell whether a GIF shows only one image (since 1.31.0).
+
+        Every frame is decoded and hashed (``ffmpeg -f framemd5``); the GIF
+        is a still image if it has exactly one frame or all decoded frames
+        are equal, whatever their display times. Exact, no threshold.
+
+        Args:
+            path: GIF.
+
+        Returns:
+            True for a still image; False otherwise and if it does not decode.
+        """
+        result = self._run([self.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-i", path,
+                            "-map", "0:v:0", "-f", "framemd5", "-"])
+        hashes = {line.rsplit(",", 1)[-1].strip() for line in result.stdout.splitlines()
+                  if line.strip() and not line.startswith("#")}
+        return result.returncode == 0 and len(hashes) == 1
+
     def refusal(self, gif: str) -> str:
         """Reason why a GIF is not converted at all, or "".
 
@@ -220,7 +242,8 @@ class GifConverter:
             gif: Source GIF.
 
         Returns:
-            ``small: ...``, ``transparent: ...``, ``interrupted: ...`` or "".
+            ``small: ...``, ``transparent: ...``, ``still: ...`` (since
+            1.31.0), ``interrupted: ...`` or "".
         """
         width, height = self.dimensions(gif)
         if 0 < min(width, height) < self.MIN_EDGE:
@@ -228,6 +251,8 @@ class GifConverter:
         if self.transparent(gif):
             return "interrupted: stopped by the user" if self.stopped() else \
                 "transparent: MP4 video cannot keep transparent pixels"
+        if self.still(gif):
+            return "interrupted: stopped by the user" if self.stopped() else self.STILL
         return ""
 
     def _encode(self, gif: str, tmp: str, report: Progress) -> str:

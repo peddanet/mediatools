@@ -22,7 +22,8 @@ class GifRecords:
       still there,
     * ``committed`` - the GIF was removed (or replaced by a link to the
       video),
-    * ``small``, ``transparent``, ``larger``, ``failed``, ``taken`` - not converted;
+    * ``small``, ``still`` (a single image, since 1.31.0), ``transparent``,
+      ``larger``, ``failed``, ``taken`` - not converted;
       ``reason`` says why (``taken``: an ``x.mp4`` exists that failed the
       check of :meth:`GifConverter.adopt` - ``taken: checked, ...`` - or was
       not checked yet by a release before 1.30.0); a ``converted`` row with

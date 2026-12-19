@@ -27,10 +27,11 @@ class CommandCatalog:
     need a terminal (``privacy --edit`` opens a text editor; in the GUI the
     lists are in *Maintenance > Settings... > Privacy*)."""
 
-    GUI_ONLY_ELSEWHERE = {"shrink": ("reject", "reject_all", "accept_gif")}
+    GUI_ONLY_ELSEWHERE = {"shrink": ("reject", "reject_all", "accept_gif", "reject_still")}
     """Options left out of a form because another window of the GUI uses
     them (``shrink --reject``: the review window, since 1.28.0; ``--reject-all`` and
-    ``--accept-gif`` since 1.28.5)."""
+    ``--accept-gif`` since 1.28.5; ``--reject-still``, a one-off command
+    line, since 1.31.0)."""
 
     def __init__(self, parser: argparse.ArgumentParser, program: list[str] | None = None):
         """Remember the parser.
