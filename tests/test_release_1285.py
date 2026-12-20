@@ -277,7 +277,7 @@ def test_job_description_and_counts(tmp_path: Path) -> None:
     text = items["pics"].describe()
     assert "--media gif --min-size 5" in text and "from 5" in text
     assert "1 converted, waiting for accept or reject" in text and "1 accepted (GIF removed)" in text
-    assert "1 not converted: an x.mp4 exists that is not this GIF's video (.mp4 name taken)" in text
+    assert "1 not converted: an x.mp4 exists that is not this GIF's video (other time or pictures)" in text
     assert "1 oddity" in text
     assert "Video job" in items["videos"].describe() and "nothing to accept" in items["videos"].describe()
     assert "does not exist any more" in items["gone"].describe()

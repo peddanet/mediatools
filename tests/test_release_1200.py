@@ -410,7 +410,11 @@ def test_options_and_shrink_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 
 def test_convert_taken_name(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
-    """An existing x.mp4 that is not ours is never overwritten.
+    """An existing x.mp4 is overwritten only by a conversion that passed its checks.
+
+    Since 1.32.0 an x.mp4 that does not decode is replaced by the conversion;
+    here the GIF does not decode either, so the conversion fails and the
+    file stays as it is.
 
     Args:
         tmp_path: Temporary directory (fixture).
@@ -420,7 +424,7 @@ def test_convert_taken_name(tmp_path: Path, capsys: pytest.CaptureFixture) -> No
     folder.mkdir()
     (folder / "a.gif").write_bytes(b"g" * 2_000_000)
     (folder / "a.mp4").write_bytes(b"mine")
-    assert main(["gif", str(folder), "--convert"]) == 0
-    assert "taken 1" in output(capsys)
+    assert main(["gif", str(folder), "--convert"]) == 1
+    assert "failed 1" in output(capsys)
     assert (folder / "a.mp4").read_bytes() == b"mine"
-    assert GifRecords(str(folder)).all()["a.gif"]["status"] == "taken"
+    assert GifRecords(str(folder)).all()["a.gif"]["status"] == "failed"

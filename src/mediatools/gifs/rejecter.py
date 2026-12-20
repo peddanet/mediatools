@@ -225,7 +225,7 @@ class GifRejecter:
         failed = len(unknown)
         for item in items:
             row = item["row"] or {}
-            targets = [GifRecords.video_name(name["path"]) for name in item["names"]]
+            targets = [GifRecords.video_of(name["path"], name["row"]) for name in item["names"]]
             if not all(self.video_ok(target, row.get("video_size")) for target in targets):
                 failed += 1
                 continue

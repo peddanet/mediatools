@@ -53,12 +53,12 @@ def test_gif_run_and_accept(tmp_path: Path, capsys: pytest.CaptureFixture) -> No
     assert main(args) == 0
     out = output(capsys)
     assert "mode: GIFs to AV1 videos next to them" in out and "encoding up to 2 GIFs at the same time" in out
-    assert "converted: 2 (of them 0 existing x.mp4 adopted) |" in out
+    assert "converted: 2 (of them 0 existing x.mp4 adopted, 0 broken x.mp4 replaced, 0 under a free name" in out
     assert "smaller than 64x64: 1" in out and "│ gif " in out
     assert os.stat(root / "b/copy.mp4").st_ino == os.stat(root / "a/g1.mp4").st_ino
     assert GifRecords(str(root / "b")).all()["tiny.gif"]["status"] == "small"
     assert main(args) == 0                                                # resumed: nothing left
-    assert "converted: 0 (of them 0 existing x.mp4 adopted) | left out before (converted earlier or failed): 3" \
+    assert "name next to an x.mp4 of another size) | left out before (converted earlier or failed): 3" \
         in output(capsys)
     assert main(["shrink", str(root), "--media", "gif", "--accept", "--min-size", "1K", "--yes"]) == 0
     out = output(capsys)
