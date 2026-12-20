@@ -9,6 +9,9 @@ import tempfile
 import threading
 from collections.abc import Callable
 
+from mediatools.gifs.records import GifRecords
+from mediatools.gifs.videomatch import VideoMatch
+
 Progress = Callable[[float], None]
 
 
@@ -23,7 +26,8 @@ class GifConverter:
     refuses the 100 fps that GIF time stamps can look like.
 
     A result counts only if it decodes, has as many frames as the decoded
-    GIF and is smaller than the GIF. GIFs with transparent pixels are not
+    GIF and is smaller than the GIF (an existing video is judged by size,
+    playing time and pictures instead, :meth:`adopt`). GIFs with transparent pixels are not
     converted: MP4 video has no transparency.
 
     ffmpeg and ffprobe run in a session of their own, so a Ctrl+C in the
@@ -295,15 +299,28 @@ class GifConverter:
     CHECKED = "taken: checked"
     """Start of the reason of a GIF whose existing ``x.mp4`` was checked and not adopted (since 1.30.0)."""
 
+    UNREADABLE = f"{CHECKED}, the existing x.mp4 does not decode"
+    """An existing ``x.mp4`` that is broken: replaced by the conversion (since 1.32.0)."""
+
+    RESIZED = f"{CHECKED}, the existing x.mp4 has another size"
+    """Start of the reason of an existing ``x.mp4`` of another size: the GIF
+    is converted under a free name, the video stays (since 1.32.0)."""
+
+    OLD_CHECK = re.compile(r"x\.mp4 (has \d+ frame|does not decode|is \d+x\d+ pixels)")
+    """Reasons of 1.30.0 and 1.31.0 that 1.32.0 decides anew (frame count, broken, other size)."""
+
     def adopt(self, gif: str, video: str,  # pylint: disable=too-many-return-statements
               on_progress: Progress | None = None) -> str:
         """Check whether an existing ``x.mp4`` is this GIF's video (since 1.30.0).
 
-        The same checks as for a new conversion: the GIF would be converted
-        at all (not too small, not transparent); the video decodes
-        completely and has as many frames as the decoded GIF; its size is
-        the GIF's (or the GIF's padded to even numbers, as the encoder does);
-        it is smaller than the GIF. Nothing is written.
+        The GIF would be converted at all (not too small, not transparent, not
+        a still image); the video decodes completely; its size is the GIF's
+        (or the GIF's padded to even numbers, as the encoder does); it is
+        smaller than the GIF; it plays as long as the GIF (at most one mean GIF
+        frame time apart) and shows its pictures (mean SSIM of all frames at
+        least :attr:`VideoMatch.MIN_SSIM`). Since 1.32.0 the frame count is not
+        compared: a video with a fixed frame rate repeats GIF frames. Nothing
+        is written.
 
         Args:
             gif: The GIF.
@@ -312,30 +329,97 @@ class GifConverter:
 
         Returns:
             "" if the video can stand for the GIF, else the reason: ``small: ...``,
-            ``transparent: ...``, ``interrupted: ...`` or ``taken: checked, ...``.
+            ``transparent: ...``, ``still: ...``, ``interrupted: ...``,
+            :attr:`UNREADABLE`, :attr:`RESIZED` ``: ...`` or ``taken: checked, ...``.
         """
         report = on_progress or (lambda _share: None)
         reason = self.refusal(gif)
         if reason:
             return reason
         report(0.1)
-        want = self.decoded_frames(gif)
-        report(0.5)
         got = self.decoded_frames(video)
-        report(0.9)
+        report(0.4)
         if self.stopped():
             return "interrupted: stopped by the user"
         if not got:
-            return f"{self.CHECKED}, the existing x.mp4 does not decode"
-        if got != want:
-            return f"{self.CHECKED}, the existing x.mp4 has {got} frame(s), the GIF {want}"
+            return self.UNREADABLE
         width, height = self.dimensions(gif)
         size = self.dimensions(video)
         if size not in ((width, height), (width + width % 2, height + height % 2)):
-            return f"{self.CHECKED}, the existing x.mp4 is {size[0]}x{size[1]} pixels, the GIF {width}x{height}"
+            return f"{self.RESIZED}: {size[0]}x{size[1]} pixels, the GIF {width}x{height}"
         if os.path.getsize(video) >= os.path.getsize(gif):
             return f"{self.CHECKED}, the existing x.mp4 is not smaller than the GIF"
+        match = self.matcher()
+        gif_time, video_time = match.duration(gif), match.duration(video)
+        frame_time = gif_time / max(1, self.packets(gif))
+        if abs(gif_time - video_time) > frame_time + 1e-3:
+            return f"{self.CHECKED}, the existing x.mp4 plays {video_time:.2f} s, the GIF {gif_time:.2f} s"
+        score = match.similarity(gif, video, size)
+        report(0.9)
+        if self.stopped():
+            return "interrupted: stopped by the user"
+        if score < VideoMatch.MIN_SSIM:
+            return (f"{self.CHECKED}, the existing x.mp4 shows other pictures "
+                    f"(SSIM {score:.2f}, needs {VideoMatch.MIN_SSIM:.2f})")
         return ""
+
+    def matcher(self) -> VideoMatch:
+        """Return the comparison of GIF and video, running through this converter (since 1.32.0).
+
+        Returns:
+            A :class:`VideoMatch` that stops with :meth:`abort`.
+        """
+        return VideoMatch(self.ffmpeg, self.ffprobe, self._run)
+
+    @classmethod
+    def fallback(cls, reason: str) -> str:
+        """What to do when an existing ``x.mp4`` was not adopted (since 1.32.0).
+
+        Args:
+            reason: Result of :meth:`adopt`.
+
+        Returns:
+            ``replace`` (broken video: convert, the conversion takes its
+            names), ``own`` (other size: convert under a free name, the video
+            stays) or "" (keep the reason).
+        """
+        if reason == cls.UNREADABLE:
+            return "replace"
+        if reason.startswith(cls.RESIZED):
+            return "own"
+        return ""
+
+    def make(self, gif: str, existing: str, on_progress: Progress | None = None) -> tuple[bool, str, str, str]:
+        """Give a GIF its video: adopt an existing ``x.mp4`` or convert (since 1.32.0).
+
+        Without an existing video the GIF is converted to ``x.mp4``. With one,
+        it is checked (:meth:`adopt`); a broken video is overwritten by the
+        conversion (its further names are left to the caller); for a video of
+        another size the GIF is converted under the first free name
+        (``x~2.mp4`` ...) and the video stays.
+
+        Args:
+            gif: The GIF.
+            existing: The existing video, or "" for ``x.mp4``.
+            on_progress: Called with the done share (0..1), or None.
+
+        Returns:
+            ``(ok, reason, video, how)``: ``how`` is ``adopted``, ``converted``,
+            ``replaced`` or ``own``; ``video`` is the video that stands for the GIF.
+        """
+        if not existing:
+            target = os.path.splitext(gif)[0] + ".mp4"
+            return (*self.convert(gif, target, on_progress), target, "converted")
+        reason = self.adopt(gif, existing, on_progress)
+        if not reason:
+            return True, "", existing, "adopted"
+        how = self.fallback(reason)
+        if how == "replace":
+            return (*self.convert(gif, existing, on_progress), existing, "replaced")
+        if how == "own":
+            target = GifRecords.free_video_name(gif)
+            return (*self.convert(gif, target, on_progress), target, "own")
+        return False, reason, existing, ""
 
     def convert(self, gif: str, target: str, on_progress: Progress | None = None) -> tuple[bool, str]:
         """Encode a GIF and keep the video only if it passes every check.

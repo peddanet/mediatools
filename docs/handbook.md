@@ -1941,7 +1941,7 @@ decision was made by eye. Every frame keeps its display time
 | Step | What happens | Changes |
 |---|---|---|
 | report (no option) | counts GIFs per origin and status, estimates the space | nothing |
-| `--convert` | per GIF: transparency check, single-image check (since 1.31.0), encode to a hidden temporary name, decode the video completely and compare the frame count, compare the sizes, rename to `x.mp4`, record | `x.mp4`, table `gifs` |
+| `--convert` | per GIF: transparency check, single-image check (since 1.31.0), an existing `x.mp4` checked (see below), encode to a hidden temporary name, decode the video completely and compare the frame count, compare the sizes, rename to `x.mp4` (or a free name), record | `x.mp4`, table `gifs` |
 | review | GUI *Jobs > Review GIF results...* (since 1.28.0): play GIF and video, *Reject* what is not good; or play some videos by hand | rejected: `x.mp4` deleted, status `rejected` |
 | `--commit` | check every GIF again (size and SHA-256 as recorded, video present), plan, question, remove | the GIFs, `_flat` names |
 
@@ -1953,17 +1953,29 @@ one frame, or every frame decodes to the same pixels (`ffmpeg -f framemd5`,
 whatever the display times). The check is exact, without a threshold: a
 GIF whose frames differ in a few pixels - for example by the dithering of
 the GIF encoder - counts as moving and is converted. An existing `x.mp4` is
-never overwritten. Since 1.30.0 it is checked instead: if it decodes
-completely, has as many frames as the decoded GIF, the GIF's width and
-height (or those padded to even numbers, as the encoder does) and is
-smaller than the GIF, it is adopted as the conversion (status `converted`,
-reason `adopted: ...`) and the GIF waits for accept like any other.
-Otherwise the GIF stays with status `taken` and a reason
-`taken: checked, ...` that names the failed check (frames, size,
-decoding); the video is not touched. Such a GIF is checked again only when
-its size changes, its `x.mp4` is gone, or with `--retry-failed`. GIFs
-recorded `taken` by a release before 1.30.0 (reason `taken: a file with the
-video's name exists already`) are checked once by the next run.
+checked (since 1.30.0; rules of 1.32.0):
+
+| The existing `x.mp4` ... | Result |
+|---|---|
+| decodes completely, has the GIF's width and height (or those padded to even numbers, as the encoder does), is smaller, plays as long as the GIF (at most one mean GIF frame time apart) and shows its pictures (mean SSIM of all frames at least 0.90) | adopted as the conversion: status `converted`, reason `adopted: ...`; the GIF waits for accept like any other |
+| does not decode | broken: the GIF is converted and the video **replaces** it under every `.mp4` name of the GIF (reason `replaced: ...`); if the conversion fails, the broken file stays as it is |
+| has another width or height (e.g. a smaller copy) | stays untouched; the GIF is converted to the first free name `x~2.mp4`, `x~3.mp4` ... (reason `own name: ...`); review, reject and accept use that name |
+| plays longer or shorter, shows other pictures, is not smaller | `taken` with a reason `taken: checked, ...` that names the check; the video is not touched |
+
+The frame count is **not** compared (it was in 1.30.0 and 1.31.0): a
+video made with a fixed frame rate repeats GIF frames until each frame's
+display time is filled - 64 GIF frames of 0.08 s become 153 frames at
+30/s. For the picture check the GIF is resampled to the video's frame rate
+and both are compared frame by frame with SSIM (structural similarity,
+0 to 1; 1 = equal). Comparing a few seek points instead is not reliable:
+seeking lands on neighbouring GIF frames. Measured: a fixed-rate copy of a
+GIF 0.92-0.99, other animations of the same size 0.33-0.46.
+
+A `taken` GIF is checked again when its size changes, its `x.mp4` is gone,
+or with `--retry-failed`. GIFs recorded `taken` by a release before 1.30.0
+(reason `taken: a file with the video's name exists already`), and those
+refused by the frame-count, size or decoding rule of 1.30.0/1.31.0, are
+checked once by the next run.
 Results are stored per folder in the table `gifs` of the shrink database
 (`[shrink] db_name`): name, size, SHA-256, video name and size, status
 (`converted`, `committed`, `small`, `still`, `transparent`, `larger`, `failed`,
@@ -2025,7 +2037,7 @@ each of them, one line `reason<TAB>GIF`.
 | `rejected` | rejected in the review | nothing - it stays a GIF |
 | `rejected under another name of the same data - finish it with Reject` | a reject did not reach every name | *Reject* it again |
 | `left alone by design: folder of a downloader with a medias table` | see "Origin of a folder" | nothing |
-| `not converted (taken)` | an `x.mp4` exists that is not this GIF's video (checked since 1.30.0; the report and the database name the failed check) | look at the two files; if the `x.mp4` can go, delete it - the next run converts the GIF |
+| `not converted (taken)` | an `x.mp4` exists that is not this GIF's video: other playing time or pictures, or not smaller (checked since 1.30.0, rules of 1.32.0; the report and the database name the failed check) | look at the two files; if the `x.mp4` can go, delete it - the next run converts the GIF |
 | `not converted (still)` | a single image (since 1.31.0) | nothing - it stays a GIF |
 | `not converted (transparent)`, `(small)`, `(larger)`, `(failed)` | the conversion did not make a video | see the status in `--convert` |
 | `not a GIF of this job (gone, or smaller than the job's --min-size)` | a GIF named with `--accept-gif` is not in the job's set | check the path |
@@ -2650,7 +2662,8 @@ instead of opening windows on the desktop.
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
 | `test_release_1310.py` | single-image check (one frame, equal frames, motion, unreadable file); an existing `x.mp4` of a single image is neither adopted nor touched; a run leaves single images as GIFs and does not try them again; `--reject-still` takes back the conversions of single images and every name of their data, leaves moving GIFs, reports progress; option conflicts; not in the job form |
-| `test_release_1300.py` | an existing `x.mp4` checked: every reason (decoding, frames, padded size, not smaller, refusal, abort); candidates (one regular file for all names, not a link, not the GIF itself); old `taken` rows planned once, checked ones only when changed or the video is gone; `gif --convert` and `shrink --media gif` adopt, link further names, record the reason, never touch a foreign video; accept removes an adopted GIF |
+| `test_release_1320.py` | fixed-rate copy matches (time, SSIM), other animation and broken files do not; old frame-count rows checked again and adopted; an `x.mp4` of another size stays and the GIF gets `x~2.mp4` (reject deletes only that, accept keeps it); a broken `x.mp4` replaced under every name; `gif --convert` the same |
+| `test_release_1300.py` | an existing `x.mp4` checked: every reason (decoding, size, playing time, pictures, padded size, not smaller, refusal, abort; rules of 1.32.0); candidates (one regular file for all names, not a link, not the GIF itself); old `taken` rows planned once, checked ones only when changed or the video is gone; `gif --convert` and `shrink --media gif` adopt, link further names, record the reason, never touch a foreign video; accept removes an adopted GIF |
 | `test_release_1285.py` | accept: free `.mp4` name for a further name (`x.webp.mp4`, `~2`), every reason a GIF stays, error reason, plan and result blocks with the report, `--accept-gif` (only the named GIFs, explained misses, outside the tree refused); `--reject-all`; job description and counts by status; review buttons for selection, folder row and job; argument length limit; new options not in the job form |
 | `test_release_1284.py` | review decides like accept (a rejected name of the same data), reject with the job folder finds names outside `[collection] root`, a partial reject finished, a GIF outside the tree refused; a further name with a taken `.mp4` name (since 1.28.5: replaced as `<name>.mp4`) |
 | `test_release_1283.py` | progress line of the accept step (interval, figures, time left, GIF in work) and the heartbeat of the search for further names |

@@ -28,6 +28,9 @@ class GifRecords:
       check of :meth:`GifConverter.adopt` - ``taken: checked, ...`` - or was
       not checked yet by a release before 1.30.0); a ``converted`` row with
       the reason ``adopted: ...`` took over an existing ``x.mp4`` (since 1.30.0),
+      ``replaced: ...`` overwrote a broken one and ``own name: ...`` has a
+      free name ``x~2.mp4`` ... next to an ``x.mp4`` of another size
+      (since 1.32.0; the ``video`` column holds the name),
     * ``rejected`` - the video was rejected in the review and deleted, the
       GIF stays and is not converted again while it is unchanged (since 1.28.0).
 
@@ -141,3 +144,41 @@ class GifRecords:
             ``x.mp4``.
         """
         return os.path.splitext(gif_name)[0] + ".mp4"
+
+    @staticmethod
+    def free_video_name(gif_path: str, video: tuple[int, int] | None = None) -> str:
+        """First ``.mp4`` name of a GIF that is free or already the video (since 1.32.0).
+
+        Args:
+            gif_path: ``folder/x.gif``.
+            video: Device and inode of the video, or None.
+
+        Returns:
+            ``x.mp4``, else ``x~2.mp4``, ``x~3.mp4`` ... - the first name that
+            does not exist or is a name of ``video``.
+        """
+        stem = os.path.splitext(gif_path)[0]
+        number = 1
+        while True:
+            name = f"{stem}.mp4" if number == 1 else f"{stem}~{number}.mp4"
+            if not os.path.lexists(name):
+                return name
+            info = os.lstat(name)
+            if video is not None and (info.st_dev, info.st_ino) == video:
+                return name
+            number += 1
+
+    @classmethod
+    def video_of(cls, gif_path: str, row: dict | None) -> str:
+        """The video name recorded for one GIF name (since 1.32.0).
+
+        Args:
+            gif_path: ``folder/x.gif``.
+            row: Its row, or None.
+
+        Returns:
+            The row's ``video`` next to the GIF; ``x.mp4`` without a row or video.
+        """
+        if row and row.get("video"):
+            return os.path.join(os.path.dirname(gif_path), row["video"])
+        return cls.video_name(gif_path)

@@ -8907,7 +8907,8 @@ Args:
 Returns:
     True for new GIFs, for GIFs whose last attempt was made on a file
     of another size, with ``retry_failed`` for failed GIFs, and for
-    ``taken`` GIFs whose existing ``x.mp4`` was not checked yet or is
+    ``taken`` GIFs whose existing ``x.mp4`` was not checked yet, was
+    checked by the frame-count rules of 1.30.0/1.31.0 (since 1.32.0) or is
     gone (since 1.30.0); never for folders of a downloader with a
     ``medias`` table.
 ~~~
@@ -8932,25 +8933,46 @@ Returns:
 **`link_names`**
 
 ~~~text
-link_names(self, item: Item, video: str) -> None
+link_names(self, item: Item, video: str) -> dict[str, str]
 
-Give every name of a GIF file without its ``.mp4`` name a hard link of the video.
+Give every name of a GIF file a hard link of the video.
+
+Each name gets its ``x.mp4``; if that name is another file, the first
+free one of ``x~2.mp4``, ``x~3.mp4`` ... (since 1.32.0; before, such a
+name was left without its video).
 
 Args:
     item: Scan item.
     video: The video.
+
+Returns:
+    Video name by GIF name.
+~~~
+
+**`drop_broken`**
+
+~~~text
+drop_broken(item: Item, broken: tuple[int, int]) -> None
+
+Delete the ``x.mp4`` names of a GIF file that are names of a broken video (since 1.32.0).
+
+Args:
+    item: Scan item.
+    broken: Device and inode of the broken video.
 ~~~
 
 **`record_all`**
 
 ~~~text
-record_all(self, item: Item, **values) -> None
+record_all(self, item: Item, videos: dict[str, str] | None = None, **values) -> None
 
 Write the same row for every name of a GIF file.
 
 Args:
     item: Scan item.
-    **values: Row values; a true ``video`` becomes each name's ``.mp4`` name.
+    videos: Video name by GIF name (:meth:`link_names`), or None.
+    **values: Row values; a true ``video`` becomes each name's video
+        name (from ``videos``, else ``x.mp4``).
 ~~~
 
 **`_convert_one`**
@@ -9178,6 +9200,7 @@ Keys:
         name, else a ``converted`` or ``committed`` one, else the row of
         the first name.
     names: Every name of the file below the root (``_flat`` excluded).
+    video: The video after a conversion in this run (since 1.32.0).
 ~~~
 
 ### `Name` (`mediatools.gifs.command`) {.unnumbered}
@@ -9480,7 +9503,8 @@ pixel. ``fps-num=25`` only tells the rate control what to expect: SVT-AV1
 refuses the 100 fps that GIF time stamps can look like.
 
 A result counts only if it decodes, has as many frames as the decoded
-GIF and is smaller than the GIF. GIFs with transparent pixels are not
+GIF and is smaller than the GIF (an existing video is judged by size,
+playing time and pictures instead, :meth:`adopt`). GIFs with transparent pixels are not
 converted: MP4 video has no transparency.
 
 ffmpeg and ffprobe run in a session of their own, so a Ctrl+C in the
@@ -9681,11 +9705,14 @@ adopt(self, gif: str, video: str, on_progress: Progress | None = None) -> str
 
 Check whether an existing ``x.mp4`` is this GIF's video (since 1.30.0).
 
-The same checks as for a new conversion: the GIF would be converted
-at all (not too small, not transparent); the video decodes
-completely and has as many frames as the decoded GIF; its size is
-the GIF's (or the GIF's padded to even numbers, as the encoder does);
-it is smaller than the GIF. Nothing is written.
+The GIF would be converted at all (not too small, not transparent, not
+a still image); the video decodes completely; its size is the GIF's
+(or the GIF's padded to even numbers, as the encoder does); it is
+smaller than the GIF; it plays as long as the GIF (at most one mean GIF
+frame time apart) and shows its pictures (mean SSIM of all frames at
+least :attr:`VideoMatch.MIN_SSIM`). Since 1.32.0 the frame count is not
+compared: a video with a fixed frame rate repeats GIF frames. Nothing
+is written.
 
 Args:
     gif: The GIF.
@@ -9694,7 +9721,63 @@ Args:
 
 Returns:
     "" if the video can stand for the GIF, else the reason: ``small: ...``,
-    ``transparent: ...``, ``interrupted: ...`` or ``taken: checked, ...``.
+    ``transparent: ...``, ``still: ...``, ``interrupted: ...``,
+    :attr:`UNREADABLE`, :attr:`RESIZED` ``: ...`` or ``taken: checked, ...``.
+~~~
+
+**`matcher`**
+
+~~~text
+matcher(self) -> VideoMatch
+
+Return the comparison of GIF and video, running through this converter (since 1.32.0).
+
+Returns:
+    A :class:`VideoMatch` that stops with :meth:`abort`.
+~~~
+
+**`fallback`**
+
+~~~text
+fallback(cls, reason: str) -> str
+
+What to do when an existing ``x.mp4`` was not adopted (since 1.32.0).
+
+Args:
+    reason: Result of :meth:`adopt`.
+
+Returns:
+    ``replace`` (broken video: convert, the conversion takes its
+    names), ``own`` (other size: convert under a free name, the video
+    stays) or "" (keep the reason).
+~~~
+
+**`make`**
+
+~~~text
+make(
+    self,
+    gif: str,
+    existing: str,
+    on_progress: Progress | None = None,
+) -> tuple[bool, str, str, str]
+
+Give a GIF its video: adopt an existing ``x.mp4`` or convert (since 1.32.0).
+
+Without an existing video the GIF is converted to ``x.mp4``. With one,
+it is checked (:meth:`adopt`); a broken video is overwritten by the
+conversion (its further names are left to the caller); for a video of
+another size the GIF is converted under the first free name
+(``x~2.mp4`` ...) and the video stays.
+
+Args:
+    gif: The GIF.
+    existing: The existing video, or "" for ``x.mp4``.
+    on_progress: Called with the done share (0..1), or None.
+
+Returns:
+    ``(ok, reason, video, how)``: ``how`` is ``adopted``, ``converted``,
+    ``replaced`` or ``own``; ``video`` is the video that stands for the GIF.
 ~~~
 
 **`convert`**
@@ -9832,6 +9915,9 @@ touched. Statuses:
   check of :meth:`GifConverter.adopt` - ``taken: checked, ...`` - or was
   not checked yet by a release before 1.30.0); a ``converted`` row with
   the reason ``adopted: ...`` took over an existing ``x.mp4`` (since 1.30.0),
+  ``replaced: ...`` overwrote a broken one and ``own name: ...`` has a
+  free name ``x~2.mp4`` ... next to an ``x.mp4`` of another size
+  (since 1.32.0; the ``video`` column holds the name),
 * ``rejected`` - the video was rejected in the review and deleted, the
   GIF stays and is not converted again while it is unchanged (since 1.28.0).
 
@@ -9930,6 +10016,37 @@ Args:
 
 Returns:
     ``x.mp4``.
+~~~
+
+**`free_video_name`**
+
+~~~text
+free_video_name(gif_path: str, video: tuple[int, int] | None = None) -> str
+
+First ``.mp4`` name of a GIF that is free or already the video (since 1.32.0).
+
+Args:
+    gif_path: ``folder/x.gif``.
+    video: Device and inode of the video, or None.
+
+Returns:
+    ``x.mp4``, else ``x~2.mp4``, ``x~3.mp4`` ... - the first name that
+    does not exist or is a name of ``video``.
+~~~
+
+**`video_of`**
+
+~~~text
+video_of(cls, gif_path: str, row: dict | None) -> str
+
+The video name recorded for one GIF name (since 1.32.0).
+
+Args:
+    gif_path: ``folder/x.gif``.
+    row: Its row, or None.
+
+Returns:
+    The row's ``video`` next to the GIF; ``x.mp4`` without a row or video.
 ~~~
 
 ### `GifRejecter` (`mediatools.gifs.rejecter`) {.unnumbered}
@@ -10500,26 +10617,36 @@ Returns:
 ~~~text
 Encoder interface of :class:`Shrinker` around :class:`GifConverter`.
 
-``encode(src, dst)`` writes ``x.mp4`` (``dst``) next to the GIF; the GIF
-stays. :attr:`failure` holds the reason of a refusal (``small: ...``,
+``encode(src, dst)`` writes ``x.mp4`` (``dst``) next to the GIF, or
+checks ``dst`` if it exists (:meth:`GifConverter.make`); the GIF stays.
+:attr:`failure` holds the reason of a refusal (``small: ...``,
 ``transparent: ...``, ``larger: ...``, ``failed: ...``, ``interrupted:
-...``).
+...``). How each GIF got its video goes into :attr:`outputs`, shared by
+all slots (since 1.32.0).
 
 Attributes:
     converter: The GIF converter of this slot.
     failure: Reason of the last refusal, else empty.
     aborted: True after :meth:`abort`.
+    outputs: ``(video, how, broken)`` by GIF: the video that stands for it,
+        ``adopted``/``converted``/``replaced``/``own``, and device and
+        inode of a broken video it replaced (else None).
 ~~~
 
 **`__init__`**
 
 ~~~text
-__init__(self, converter: GifConverter | None = None)
+__init__(
+    self,
+    converter: GifConverter | None = None,
+    outputs: dict[str, tuple[str, str, tuple[int, int] | None]] | None = None,
+)
 
 Create the slot's converter.
 
 Args:
     converter: Converter; a new one if None.
+    outputs: Shared :attr:`outputs`; a new dict if None.
 ~~~
 
 **`clone`**
@@ -10530,7 +10657,7 @@ clone(self) -> GifEncoder
 Return an encoder for another parallel slot.
 
 Returns:
-    A new encoder with its own converter.
+    A new encoder with its own converter and the shared outputs.
 ~~~
 
 **`encode`**
@@ -10547,12 +10674,12 @@ Convert one GIF.
 
 Args:
     src: The GIF.
-    dst: The video to write (``x.mp4``).
+    dst: The video to write (``x.mp4``), or an existing ``x.mp4`` to check.
     on_progress: Called with the done share (0..1) of the GIF: checks,
         encode (frames written) and the checks of the video.
 
 Returns:
-    True if the video passed every check.
+    True if the GIF has a video that passed every check.
 ~~~
 
 **`abort`**
@@ -10812,6 +10939,83 @@ Args:
 
 Returns:
     Exit code of ``gif --commit``, or 2 without ``--media gif``.
+~~~
+
+### `VideoMatch` (`mediatools.gifs.videomatch`) {.unnumbered}
+
+~~~text
+Compare a GIF with a video that may stand for it.
+
+A video made from a GIF often has a fixed frame rate: it repeats GIF
+frames until each frame's display time is filled, so it has more frames
+than the GIF (e.g. 153 at 30/s for 64 GIF frames of 0.08 s). What must
+agree is the playing time and the pictures: the GIF is resampled to the
+video's frame rate and both are compared frame by frame with SSIM
+(structural similarity, 0..1; 1 = equal). Comparing a few seek points
+instead is not reliable: seeking lands on neighbouring GIF frames.
+
+Attributes:
+    ffmpeg: ffmpeg executable.
+    ffprobe: ffprobe executable.
+    run: Runner of the commands.
+~~~
+
+**`__init__`**
+
+~~~text
+__init__(self, ffmpeg: str, ffprobe: str, run: Runner)
+
+Store the executables and the runner.
+
+Args:
+    ffmpeg: ffmpeg executable.
+    ffprobe: ffprobe executable.
+    run: Runner of the commands (abort-aware, quiet).
+~~~
+
+**`duration`**
+
+~~~text
+duration(self, path: str) -> float
+
+Playing time of a file.
+
+Args:
+    path: GIF or video.
+
+Returns:
+    Seconds, 0.0 if unknown.
+~~~
+
+**`rate`**
+
+~~~text
+rate(self, path: str) -> str
+
+Frame rate of the first video stream as ffmpeg writes it.
+
+Args:
+    path: Video.
+
+Returns:
+    For example ``30/1``; ``25/1`` if unknown.
+~~~
+
+**`similarity`**
+
+~~~text
+similarity(self, gif: str, video: str, size: tuple[int, int]) -> float
+
+Mean SSIM of the GIF, resampled to the video's frame rate, and the video.
+
+Args:
+    gif: The GIF.
+    video: The video.
+    size: Width and height of the video; the GIF is scaled to it
+        (the encoder pads odd sizes by one pixel).
+
+Returns:
+    Mean SSIM over all compared frames, 0.0 if it cannot be measured.
 ~~~
 
 ## `mediatools.triage`
