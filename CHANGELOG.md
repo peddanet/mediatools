@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-20
+
 ### Changed
 - An existing `x.mp4` next to a GIF is judged by width and height, playing
   time (at most one mean GIF frame time apart) and pictures (mean SSIM of
