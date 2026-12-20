@@ -11,25 +11,70 @@ from mediatools.gifs.command import GifCommand
 from mediatools.gifs.converter import GifConverter
 from mediatools.gifs.origin import OriginFinder
 from mediatools.gifs.records import GifRecords
+from mediatools.gifs.videomatch import VideoMatch
 
 LOG = logging.getLogger("t")
 OLD_TAKEN = "taken: a file with the video's name exists already"
 
 
-class Probe(GifConverter):
-    """GifConverter with fixed answers of ffprobe and of the refusal check."""
+class FakeMatch(VideoMatch):
+    """VideoMatch with fixed playing times and SSIM."""
 
-    def __init__(self, frames: tuple[int, int] = (10, 10), sizes: tuple = ((97, 65), (98, 66)),
-                 refusal: str = "") -> None:
+    def __init__(self, times: tuple[float, float], ssim: float) -> None:
         """Remember the answers.
 
         Args:
-            frames: Decoded frames of GIF and video.
+            times: Playing time of GIF and video.
+            ssim: Mean SSIM.
+        """
+        super().__init__("ffmpeg", "ffprobe", GifConverter().matcher().run)
+        self.times = times
+        self.ssim = ssim
+
+    def duration(self, path: str) -> float:
+        """Return the playing time of GIF or video.
+
+        Args:
+            path: ``.gif`` or not.
+
+        Returns:
+            The fixed time.
+        """
+        return self.times[0 if path.endswith(".gif") else 1]
+
+    def similarity(self, gif: str, video: str, size: tuple[int, int]) -> float:
+        """Return the fixed SSIM.
+
+        Args:
+            gif: Ignored.
+            video: Ignored.
+            size: Ignored.
+
+        Returns:
+            The SSIM.
+        """
+        del gif, video, size
+        return self.ssim
+
+
+class Probe(GifConverter):
+    """GifConverter with fixed answers of ffprobe, of the refusal check and of the comparison."""
+
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def __init__(self, frames: tuple[int, int] = (10, 10), sizes: tuple = ((97, 65), (98, 66)),
+                 refusal: str = "", times: tuple[float, float] = (1.0, 1.0), ssim: float = 0.99) -> None:
+        """Remember the answers.
+
+        Args:
+            frames: Frames of GIF (packets) and video (decoded).
             sizes: Dimensions of GIF and video.
             refusal: Answer of :meth:`refusal`.
+            times: Playing time of GIF and video.
+            ssim: Mean SSIM of the comparison.
         """
         super().__init__()
-        self.answers = {"frames": list(frames), "sizes": list(sizes), "refusal": refusal}
+        self.answers = {"frames": frames, "sizes": list(sizes), "refusal": refusal,
+                        "match": FakeMatch(times, ssim)}
 
     def refusal(self, gif: str) -> str:
         """Return the fixed refusal.
@@ -44,16 +89,26 @@ class Probe(GifConverter):
         return self.answers["refusal"]
 
     def decoded_frames(self, path: str) -> int:
-        """Return the next fixed frame count.
+        """Return the frame count of GIF or video.
 
         Args:
-            path: Ignored.
+            path: ``.gif`` or not.
 
         Returns:
-            GIF first, then video.
+            The fixed count.
         """
-        del path
-        return self.answers["frames"].pop(0)
+        return self.answers["frames"][0 if path.endswith(".gif") else 1]
+
+    def packets(self, path: str) -> int:
+        """Return the frame count of GIF or video without decoding.
+
+        Args:
+            path: ``.gif`` or not.
+
+        Returns:
+            The fixed count.
+        """
+        return self.decoded_frames(path)
 
     def dimensions(self, path: str) -> tuple[int, int]:
         """Return the dimensions of GIF or video.
@@ -65,6 +120,14 @@ class Probe(GifConverter):
             The fixed size.
         """
         return self.answers["sizes"][0 if path.endswith(".gif") else 1]
+
+    def matcher(self) -> VideoMatch:
+        """Return the fake comparison.
+
+        Returns:
+            The :class:`FakeMatch`.
+        """
+        return self.answers["match"]
 
 
 def pair(tmp_path: Path, gif_size: int = 100, video_size: int = 10) -> tuple[str, str]:
@@ -84,25 +147,29 @@ def pair(tmp_path: Path, gif_size: int = 100, video_size: int = 10) -> tuple[str
 
 
 def test_adopt_reasons(tmp_path: Path) -> None:
-    """Every check of an existing video has its reason; padded dimensions are fine.
+    """Every check of an existing video has its reason; padded dimensions are fine (rules of 1.32.0).
 
     Args:
         tmp_path: Temporary directory (fixture).
     """
     gif, video = pair(tmp_path)
     seen: list = []
-    assert Probe().adopt(gif, video, seen.append) == "" and seen == [0.1, 0.5, 0.9]
+    assert Probe().adopt(gif, video, seen.append) == "" and seen == [0.1, 0.4, 0.9]
     assert Probe(sizes=((98, 66), (98, 66))).adopt(gif, video) == ""
     assert Probe(refusal="transparent: no").adopt(gif, video) == "transparent: no"
-    assert Probe(frames=(10, 0)).adopt(gif, video).endswith("the existing x.mp4 does not decode")
-    assert Probe(frames=(10, 9)).adopt(gif, video).endswith("has 9 frame(s), the GIF 10")
-    assert Probe(sizes=((97, 65), (200, 100))).adopt(gif, video).endswith("is 200x100 pixels, the GIF 97x65")
+    assert Probe(frames=(10, 0)).adopt(gif, video) == GifConverter.UNREADABLE
+    assert Probe(frames=(10, 24)).adopt(gif, video) == ""          # fixed frame rate repeats frames
+    resized = Probe(sizes=((97, 65), (200, 100))).adopt(gif, video)
+    assert resized.startswith(GifConverter.RESIZED) and resized.endswith("200x100 pixels, the GIF 97x65")
+    assert Probe(times=(1.0, 1.2)).adopt(gif, video).endswith("plays 1.20 s, the GIF 1.00 s")
+    assert Probe(times=(1.0, 1.09)).adopt(gif, video) == ""         # within one GIF frame (0.1 s)
+    assert "shows other pictures (SSIM 0.50" in Probe(ssim=0.5).adopt(gif, video)
     big_gif, big_video = pair(tmp_path, 10, 10)
     assert Probe().adopt(big_gif, big_video).endswith("not smaller than the GIF")
     stopped = Probe()
     stopped.abort()
     assert stopped.adopt(gif, video) == "interrupted: stopped by the user"
-    for reason in (Probe(frames=(1, 2)).adopt(gif, video), Probe(frames=(1, 0)).adopt(gif, video)):
+    for reason in (Probe(ssim=0.1).adopt(gif, video), Probe(frames=(1, 0)).adopt(gif, video)):
         assert reason.startswith(GifConverter.CHECKED) and reason.split(":", 1)[0] == "taken"
 
 
@@ -171,8 +238,9 @@ def test_pending_taken(tmp_path: Path) -> None:
         row = {"status": "taken", "size": size, "reason": reason}
         return GifCommand.pending(item_of(gif, row=row), retry)  # type: ignore[arg-type]
 
-    checked = GifConverter.CHECKED + ", the existing x.mp4 has 3 frame(s), the GIF 4"
-    assert pending(OLD_TAKEN) and pending("") and not pending(checked)
+    checked = GifConverter.CHECKED + ", the existing x.mp4 plays 3.00 s, the GIF 4.00 s"
+    old_rule = GifConverter.CHECKED + ", the existing x.mp4 has 3 frame(s), the GIF 4"     # decided anew (1.32.0)
+    assert pending(OLD_TAKEN) and pending("") and not pending(checked) and pending(old_rule)
     assert pending(checked, size=49) and pending(checked, retry=True)
     os.remove(tmp_path / "a.mp4")
     assert pending(checked)
@@ -197,7 +265,7 @@ def test_convert_item_adopts(tmp_path: Path) -> None:
     assert rows["b.gif"]["video"] == "b.mp4" and rows["b.gif"]["video_size"] == 5
     (tmp_path / "c.gif").write_bytes(b"g" * 100)
     (tmp_path / "c.mp4").write_bytes(b"w" * 5)
-    command = GifCommand(str, converter=Probe(frames=(10, 7)))
+    command = GifCommand(str, converter=Probe(times=(1.0, 2.0)))
     status, reason = command._convert_item(item_of(tmp_path / "c.gif"))[1:]  # type: ignore  # pylint: disable=W0212
     assert status == "taken" and reason.startswith(GifConverter.CHECKED)
     assert (tmp_path / "c.mp4").read_bytes() == b"w" * 5                       # the video is never touched
@@ -221,18 +289,18 @@ def test_shrink_adopts_lost_conversions_then_accept(tmp_path: Path, capsys: pyte
     assert main(args) == 0
     video = (root / "a" / "g.mp4").read_bytes()
     os.replace(root / "b" / "h.mp4", root / "b" / "keep.mp4")
-    (root / "b" / "h.mp4").write_bytes(video)                    # a video of another GIF: 20 frames, not 30
+    (root / "b" / "h.mp4").write_bytes(video)                    # a video of another GIF: 2 s, not 3
     for path in (gif, other):                                    # rows as a run before 1.30.0 left them
         GifRecords(str(path.parent)).put(path.name, size=path.stat().st_size, status="taken", reason=OLD_TAKEN)
     capsys.readouterr()
     assert main(args) == 0
     out = output(capsys)
-    assert "converted: 1 (of them 1 existing x.mp4 adopted)" in out
+    assert "converted: 1 (of them 1 existing x.mp4 adopted, 0 broken x.mp4 replaced" in out
     assert "(existing x.mp4 not this GIF's video): 1" in out
     row = GifRecords(str(gif.parent)).all()["g.gif"]
     assert row["status"] == "converted" and row["reason"] == GifCommand.ADOPTED
     row = GifRecords(str(other.parent)).all()["h.gif"]
-    assert row["status"] == "taken" and row["reason"].endswith("frame(s), the GIF 30")
+    assert row["status"] == "taken" and " plays 2." in row["reason"] and row["reason"].endswith("the GIF 3.00 s")
     assert main(args) == 0 and "converted: 0 (of them 0" in output(capsys)   # the checked one is not tried again
     assert main(["shrink", str(root), "--media", "gif", "--accept", "--yes"]) == 0
     assert not gif.exists() and (root / "a" / "g.mp4").read_bytes() == video

@@ -5,6 +5,23 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+- An existing `x.mp4` next to a GIF is judged by width and height, playing
+  time (at most one mean GIF frame time apart) and pictures (mean SSIM of
+  all frames, GIF resampled to the video's frame rate, at least 0.90)
+  instead of the frame count. Videos made with a fixed frame rate repeat GIF
+  frames (e.g. 153 frames at 30/s for 64 GIF frames) and were refused as
+  `taken` before. Rows refused by the frame-count, size or decoding rule of
+  1.30.0/1.31.0 are checked once by the next run.
+- An `x.mp4` that does not decode is replaced by the GIF's conversion,
+  under every `.mp4` name of the GIF (reason `replaced: ...`); it stays if
+  the conversion fails.
+- An `x.mp4` of another width or height stays untouched; the GIF is
+  converted to the first free name `x~2.mp4`, `x~3.mp4` ... (reason
+  `own name: ...`). Review, reject and accept use the recorded video name,
+  so a reject never deletes the other video.
+- The run summary counts replaced videos and those under a free name.
+
 ## [1.31.0] - 2026-12-19
 
 ### Added

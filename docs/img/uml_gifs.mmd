@@ -17,7 +17,8 @@ classDiagram
     +pending(item, retry_failed)
     +existing_video(item)
     +link_names(item, video)
-    +record_all(item, values)
+    +drop_broken(item, broken)
+    +record_all(item, videos, values)
     -_convert_one(item)
     -_convert_item(item)
     +on_signal(signum, _frame)
@@ -83,6 +84,9 @@ classDiagram
     +refusal(gif)
     -_encode(gif, tmp, report)
     +adopt(gif, video, on_progress)
+    +matcher()
+    +fallback(reason)
+    +make(gif, existing, on_progress)
     +convert(gif, target, on_progress)
   }
   class OriginFinder {
@@ -103,6 +107,8 @@ classDiagram
     +put(name, values)
     +set_status(name, status, reason)
     +video_name(gif_name)
+    +free_video_name(gif_path, video)
+    +video_of(gif_path, row)
   }
   class GifRejecter {
     +command
@@ -176,7 +182,8 @@ classDiagram
     +converter
     +failure
     +aborted
-    +init(converter)
+    +outputs
+    +init(converter, outputs)
     +clone()
     +encode(src, dst, on_progress)
     +abort()
@@ -200,6 +207,15 @@ classDiagram
     +reject(directory, root, args)
     +accept(directory, root, args)
   }
+  class VideoMatch {
+    +ffmpeg
+    +ffprobe
+    +run
+    +init(ffmpeg, ffprobe, run)
+    +duration(path)
+    +rate(path)
+    +similarity(gif, video, size)
+  }
   GifCommand ..> CommitProgress
   GifCommand ..> GifCommitter
   GifCommand --> GifConverter
@@ -212,6 +228,8 @@ classDiagram
   GifCommitter ..> OriginFinder
   GifCommitter ..> Step
   Step ..> StepName
+  GifConverter ..> GifRecords
+  GifConverter ..> VideoMatch
   GifRecords ..> GifConverter
   GifRecords ..> Name
   GifRejecter --> GifCommand

@@ -23,53 +23,67 @@ from mediatools.shrink.shrinker import Shrinker
 class GifEncoder:
     """Encoder interface of :class:`Shrinker` around :class:`GifConverter`.
 
-    ``encode(src, dst)`` writes ``x.mp4`` (``dst``) next to the GIF; the GIF
-    stays. :attr:`failure` holds the reason of a refusal (``small: ...``,
+    ``encode(src, dst)`` writes ``x.mp4`` (``dst``) next to the GIF, or
+    checks ``dst`` if it exists (:meth:`GifConverter.make`); the GIF stays.
+    :attr:`failure` holds the reason of a refusal (``small: ...``,
     ``transparent: ...``, ``larger: ...``, ``failed: ...``, ``interrupted:
-    ...``).
+    ...``). How each GIF got its video goes into :attr:`outputs`, shared by
+    all slots (since 1.32.0).
 
     Attributes:
         converter: The GIF converter of this slot.
         failure: Reason of the last refusal, else empty.
         aborted: True after :meth:`abort`.
+        outputs: ``(video, how, broken)`` by GIF: the video that stands for it,
+            ``adopted``/``converted``/``replaced``/``own``, and device and
+            inode of a broken video it replaced (else None).
     """
 
-    def __init__(self, converter: GifConverter | None = None):
+    def __init__(self, converter: GifConverter | None = None,
+                 outputs: dict[str, tuple[str, str, tuple[int, int] | None]] | None = None):
         """Create the slot's converter.
 
         Args:
             converter: Converter; a new one if None.
+            outputs: Shared :attr:`outputs`; a new dict if None.
         """
         self.converter = converter or GifConverter()
         self.failure = ""
         self.aborted = False
+        self.outputs = outputs if outputs is not None else {}
 
     def clone(self) -> GifEncoder:
         """Return an encoder for another parallel slot.
 
         Returns:
-            A new encoder with its own converter.
+            A new encoder with its own converter and the shared outputs.
         """
-        return GifEncoder(GifConverter(self.converter.ffmpeg, self.converter.ffprobe, self.converter.timeout))
+        return GifEncoder(GifConverter(self.converter.ffmpeg, self.converter.ffprobe, self.converter.timeout),
+                          self.outputs)
 
     def encode(self, src: str, dst: str, on_progress: Callable[[float], None] | None = None) -> bool:
         """Convert one GIF.
 
         Args:
             src: The GIF.
-            dst: The video to write (``x.mp4``).
+            dst: The video to write (``x.mp4``), or an existing ``x.mp4`` to check.
             on_progress: Called with the done share (0..1) of the GIF: checks,
                 encode (frames written) and the checks of the video.
 
         Returns:
-            True if the video passed every check.
+            True if the GIF has a video that passed every check.
         """
         self.failure = ""
-        if os.path.lexists(dst):                     # an existing x.mp4 to check (since 1.30.0)
-            reason = self.converter.adopt(src, dst, on_progress)
-            ok = not reason
+        existing = dst if os.path.lexists(dst) else ""
+        info = os.stat(existing) if existing else None
+        if existing:
+            ok, reason, video, how = self.converter.make(src, existing, on_progress)
         else:
+            video, how = dst, "converted"
             ok, reason = self.converter.convert(src, dst, on_progress)
+        broken = (info.st_dev, info.st_ino) if info is not None and how == "replaced" else None
+        if ok:
+            self.outputs[src] = (video, how, broken)
         self.failure = reason
         if on_progress is not None:
             on_progress(1.0)
@@ -122,13 +136,13 @@ class GifShrinker(Shrinker):
             min_size: Smallest GIF size in bytes.
             encoder: GIF encoder; a new one if None.
         """
-        super().__init__(root, logger, opts, encoder or GifEncoder())  # type: ignore[arg-type]  # same interface
+        self.gif_encoder = encoder or GifEncoder()
+        super().__init__(root, logger, opts, self.gif_encoder)  # type: ignore[arg-type]  # same interface
         self.command = command
         self.min_size = min_size
         self.items: dict[str, Item] = {}
         self.digests: dict[str, str] = {}
         self.counts: Counter = Counter()
-        self.adopting: set[str] = set()
 
     def plan(self) -> list[tuple[str, int]]:
         """Scan the GIFs and list those to convert, largest first.
@@ -196,8 +210,6 @@ class GifShrinker(Shrinker):
             self.log.info("GIF left as it is: %s - %s", reason, path)
             return None
         self.digests[path] = GifRecords.sha256(path)
-        if video:
-            self.adopting.add(path)
         return video or GifRecords.video_name(path), self.database(os.path.dirname(path))
 
     # pylint: disable-next=too-many-arguments,too-many-positional-arguments
@@ -219,8 +231,6 @@ class GifShrinker(Shrinker):
         del database
         item = self.items[path]
         digest = self.digests.pop(path, None)
-        if not ok:
-            self.adopting.discard(path)
         status = "converted" if ok else (reason.split(":", 1)[0] if reason else "failed")
         if self.flags["abort"] or status == "interrupted":
             return                                   # not recorded: converted next time
@@ -235,16 +245,21 @@ class GifShrinker(Shrinker):
                 self.log.info("GIF left as it is: %s - %s", reason, path)
             self._result(FileResult(path, self.LABELS.get(status, status.upper()[:6]), size, None, length, took))
             return
+        out, how, broken = self.gif_encoder.outputs.pop(path, (out, "converted", None))
+        if broken is not None:
+            self.command.drop_broken(item, broken)
         out_size = os.path.getsize(out)
-        adopted = path in self.adopting
-        self.adopting.discard(path)
-        self.command.link_names(item, out)
-        self.command.record_all(item, size=size, sha256=digest, video=True, video_size=out_size,
-                                status="converted", reason=GifCommand.ADOPTED if adopted else None)
-        if adopted:
+        videos = self.command.link_names(item, out)
+        self.command.record_all(item, videos, size=size, sha256=digest, video=True, video_size=out_size,
+                                status="converted", reason=GifCommand.HOW.get(how))
+        if how == "adopted":
             self.counts["adopted"] += 1
-            self.log.info("existing x.mp4 adopted as the conversion (decodes, same frames and size): %s", path)
+            self.log.info("existing x.mp4 adopted as the conversion (decodes, same pictures, size and time): %s",
+                          path)
         else:
+            if how != "converted":
+                self.counts[how] += 1
+                self.log.info("%s: %s", GifCommand.HOW[how], path)
             self.state["throughput"].add(size, took / max(1, share), out_size)
         self.counts["converted"] += 1
         self.counts["saved"] += size - out_size
@@ -267,10 +282,12 @@ class GifShrinker(Shrinker):
         """Log the summary of the GIF run."""
         counts = self.counts
         self.log.info("=" * 70)
-        self.log.info("converted: %i (of them %i existing x.mp4 adopted) | left out before (converted earlier "
+        self.log.info("converted: %i (of them %i existing x.mp4 adopted, %i broken x.mp4 replaced, %i under a free "
+                      "name next to an x.mp4 of another size) | left out before (converted earlier "
                       "or failed): %i | single image (stays a GIF): %i | transparent: %i | smaller than 64x64: %i "
                       "| video not smaller: %i | .mp4 name taken (existing x.mp4 not this GIF's video): %i "
-                      "| failed: %i", counts["converted"], counts["adopted"], self.stats["skipped"],
+                      "| failed: %i", counts["converted"], counts["adopted"], counts["replaced"], counts["own"],
+                      self.stats["skipped"],
                       counts["still"], counts["transparent"], counts["small"], counts["larger"], counts["taken"],
                       counts["failed"])
         self.log.info("%.1f GB will be free after 'mediatools shrink --media gif --accept' (the GIFs stay "
