@@ -5,6 +5,15 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+- The options of a form scroll (scroll bar and mouse wheel); the command
+  line and the buttons stay visible below them. Before, options below the
+  window's edge could not be reached, e.g. in the job dialog.
+- *Close* of the job dialog no longer drops changes silently: if the form
+  holds changes that were not run, queued or saved, it asks whether to
+  queue the job (or save the waiting job being changed), drop the changes
+  or keep the window open.
+
 ## [1.32.0] - 2026-12-20
 
 ### Changed

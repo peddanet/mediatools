@@ -2454,7 +2454,10 @@ the same.
 | menu *Maintenance* | *Settings...* (Ctrl+,; see below), *Check databases...* (db-check), *Rename databases...* (rename-db), *Log and report files...* (`logs/`, `reports/`, `plans/`, `state/`, newest first; viewer; undo plan for flatten), *Update...*, *Add to application menu*, *Remove from application menu* (both in the menu *mediatools* before 1.27.0) |
 
 A form window has every option, the command line, *Run*, *Preview* and an
-output pane. *Close* (or the close button of the window) only hides it: a
+output pane. The options scroll (scroll bar or mouse wheel, since 1.32.1;
+before, options below the window's edge could not be reached); the command
+line and the buttons stay visible below them. *Close* (or the close button
+of the window) only hides it: a
 command running in it goes on, and the window shows its output again when
 it is opened from the menu once more. A command added to the command line
 later appears in *Jobs* without a change of the GUI.
@@ -2491,7 +2494,16 @@ added later). If the file cannot be read, the dialog says so and only
 
 ![The Settings dialog, section Shrink: videos: a refused value is marked next to its field; the database name is changed only through Rename databases...](img/gui_settings.png){width=100%}
 
-![The job dialog (Add, Change): every shrink job so far above, the shrink form with folder chooser and all options below; here changing waiting job 2](img/gui_jobs.png){width=100%}
+![The job dialog (Add, Change): every shrink job so far above, the shrink form with folder chooser and all options below (they scroll); here changing waiting job 2](img/gui_jobs.png){width=100%}
+
+**Close of the job dialog** (since 1.32.1). The form keeps what it holds
+while the dialog is hidden, but only *Run*, *Add to queue* and *Save
+changes* use it. If the form holds changes none of them has used yet,
+*Close* asks: *Yes* adds the job to the queue (when a waiting job is being
+changed: saves it), *No* drops the changes, *Cancel* keeps the window
+open. If the job cannot be queued (e.g. no folder), the window stays open
+and the status line says why. Without changes *Close* hides the window at
+once.
 
 **Division of the main window.** When the window opens, and after a change
 of the text size, status, queue and output pane get the height they need -
@@ -2662,6 +2674,7 @@ instead of opening windows on the desktop.
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
 | `test_release_1310.py` | single-image check (one frame, equal frames, motion, unreadable file); an existing `x.mp4` of a single image is neither adopted nor touched; a run leaves single images as GIFs and does not try them again; `--reject-still` takes back the conversions of single images and every name of their data, leaves moving GIFs, reports progress; option conflicts; not in the job form |
+| `test_release_1321.py` | the form scrolls by wheel only while it is taller than the view, a list box keeps the wheel; *Close* of the job dialog hides at once without changes, asks with changes: queue, save the waiting job, drop, stay open, stay open when the job cannot be queued |
 | `test_release_1320.py` | fixed-rate copy matches (time, SSIM), other animation and broken files do not; old frame-count rows checked again and adopted; an `x.mp4` of another size stays and the GIF gets `x~2.mp4` (reject deletes only that, accept keeps it); a broken `x.mp4` replaced under every name; `gif --convert` the same |
 | `test_release_1300.py` | an existing `x.mp4` checked: every reason (decoding, size, playing time, pictures, padded size, not smaller, refusal, abort; rules of 1.32.0); candidates (one regular file for all names, not a link, not the GIF itself); old `taken` rows planned once, checked ones only when changed or the video is gone; `gif --convert` and `shrink --media gif` adopt, link further names, record the reason, never touch a foreign video; accept removes an adopted GIF |
 | `test_release_1285.py` | accept: free `.mp4` name for a further name (`x.webp.mp4`, `~2`), every reason a GIF stays, error reason, plan and result blocks with the report, `--accept-gif` (only the named GIFs, explained misses, outside the tree refused); `--reject-all`; job description and counts by status; review buttons for selection, folder row and job; argument length limit; new options not in the job form |

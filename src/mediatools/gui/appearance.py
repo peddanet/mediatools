@@ -288,7 +288,7 @@ class Appearance:
         style.configure("Sash", sashthickness=max(4, int(6 * self.scale)))
 
     def _classic(self, widget: tk.Misc) -> None:
-        """Colour classic Tk widgets below a widget (text areas, menus, root).
+        """Colour classic Tk widgets below a widget (text areas, canvases, menus, root).
 
         Args:
             widget: Start of the walk.
@@ -300,6 +300,8 @@ class Appearance:
             widget.configure(background=c["surface"], foreground=c["fg"],
                              insertbackground=c["fg"], selectbackground=c["select"],
                              selectforeground=c["fg"], highlightthickness=0, borderwidth=0)
+        elif isinstance(widget, tk.Canvas):          # the scrolling part of a form (since 1.32.1)
+            widget.configure(background=c["bg"])
         elif isinstance(widget, tk.Menu):
             widget.configure(background=c["surface"], foreground=c["fg"],
                              activebackground=c["select"], activeforeground=c["fg"],

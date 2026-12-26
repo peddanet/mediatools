@@ -24,8 +24,13 @@ class CommandForm:
     change files runs only after a confirmation that shows its command line.
     The values of the last run are remembered (:class:`FormStore`).
 
+    The fields scroll (scroll bar and mouse wheel, since 1.32.1); the
+    command line and the buttons stay visible below them.
+
     Attributes:
         frame: Container of the widgets (place it in the parent).
+        body: Scrolling part with the help text and the fields (since 1.32.1).
+        canvas: Canvas that scrolls :attr:`body` (since 1.32.1).
         spec: The subcommand.
         console: Output pane.
         store: Remembered values, or None.
@@ -35,6 +40,7 @@ class CommandForm:
         enqueuer: Called by *Add to queue* instead of ``queue --add``, or None.
         chooser: Called by *Run* instead of starting directly (e.g. the
             job selection of the shrink tab), or None.
+        started: Called after the command was started (since 1.32.1).
     """
 
     def __init__(self, master: tk.Misc, spec: CommandSpec, console: ConsoleView,
@@ -50,6 +56,23 @@ class CommandForm:
             ask: Confirmation dialog (title, text) -> yes.
         """
         self.frame = ttk.Frame(master)
+        self.frame.rowconfigure(0, weight=1)
+        self.frame.columnconfigure(0, weight=1)
+        footer = ttk.Frame(self.frame)
+        footer.grid(row=1, column=0, columnspan=2, sticky="we")
+        self.canvas = tk.Canvas(self.frame, highlightthickness=0, borderwidth=0)
+        background = str(ttk.Style(master).lookup("TFrame", "background"))
+        if background:                                   # the colour of the theme now; Appearance re-colours it
+            self.canvas.configure(background=background)
+        scrollbar = ttk.Scrollbar(self.frame, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=scrollbar.set)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self.body = ttk.Frame(self.canvas)
+        inner = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
+        self.body.bind("<Configure>", lambda _event: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(inner, width=event.width))
+        self.started: Callable[[], object] = lambda: None
         self.chooser: Callable[[], bool] | None = None
         self.enqueuer: Callable[[], bool] | None = None
         self.spec = spec
@@ -58,16 +81,15 @@ class CommandForm:
         self.ask = ask
         self.variables: dict[str, tk.Variable | tk.Text] = {}
         self.line = tk.StringVar()
-        ttk.Label(self.frame, text=spec.help, wraplength=900, justify="left").grid(
+        ttk.Label(self.body, text=spec.help, wraplength=900, justify="left").grid(
             row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
         remembered = store.load(spec.name) if store else {}
         for row, option in enumerate(spec.options, start=1):
             self._field(row, option, remembered.get(option.dest, option.initial()))
-        row = len(spec.options) + 1
-        ttk.Entry(self.frame, textvariable=self.line, state="readonly", font="TkFixedFont").grid(
-            row=row, column=0, columnspan=4, sticky="we", pady=(8, 4))
-        toolbar = ttk.Frame(self.frame)
-        toolbar.grid(row=row + 1, column=0, columnspan=4, sticky="w")
+        ttk.Entry(footer, textvariable=self.line, state="readonly", font="TkFixedFont").pack(
+            fill="x", pady=(8, 4))
+        toolbar = ttk.Frame(footer)
+        toolbar.pack(anchor="w")
         ttk.Button(toolbar, text="Run", style="Accent.TButton",
                    command=self.run).pack(side="left")
         if self.preview_option() is not None:
@@ -78,7 +100,8 @@ class CommandForm:
                                                                                 padx=4)
         ttk.Button(toolbar, text="Copy command", command=self.copy).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Defaults", command=self.reset).pack(side="left")
-        self.frame.columnconfigure(1, weight=1)
+        self.body.columnconfigure(1, weight=1)
+        self.wheel(self.body)
         self.update_line()
 
     def _field(self, row: int, option: OptionSpec, value: object) -> None:
@@ -89,14 +112,14 @@ class CommandForm:
             option: The option.
             value: Initial value.
         """
-        ttk.Label(self.frame, text=option.label + (" *" if option.required else "")).grid(
+        ttk.Label(self.body, text=option.label + (" *" if option.required else "")).grid(
             row=row, column=0, sticky="nw", padx=(0, 8), pady=1)
         widget: tk.Widget
         if option.kind == "flag":
             var: tk.Variable = tk.BooleanVar(value=bool(value))
-            widget = ttk.Checkbutton(self.frame, variable=var)
+            widget = ttk.Checkbutton(self.body, variable=var)
         elif option.kind == "list":
-            box = tk.Text(self.frame, height=2, width=40, font="TkFixedFont")
+            box = tk.Text(self.body, height=2, width=40, font="TkFixedFont")
             items = value if isinstance(value, list) else []
             box.insert("1.0", "\n".join(str(item) for item in items))
             box.bind("<KeyRelease>", lambda _event: self.update_line())
@@ -107,15 +130,15 @@ class CommandForm:
         elif option.kind == "choice":
             var = tk.StringVar(value=str(value or ""))
             values = option.choices if option.required else [""] + option.choices
-            widget = ttk.Combobox(self.frame, textvariable=var, values=values, state="readonly")
+            widget = ttk.Combobox(self.body, textvariable=var, values=values, state="readonly")
         else:
             var = tk.StringVar(value=str(value or ""))
-            widget = ttk.Entry(self.frame, textvariable=var)
+            widget = ttk.Entry(self.body, textvariable=var)
         widget.grid(row=row, column=1, sticky="we" if option.kind != "flag" else "w", pady=1)
         var.trace_add("write", lambda *_args: self.update_line())
         self.variables[option.dest] = var
         if option.path:
-            ttk.Button(self.frame, text="...", width=3,
+            ttk.Button(self.body, text="...", width=3,
                        command=lambda: self.browse(option)).grid(row=row, column=2, padx=2)
         self._help(row, option)
 
@@ -128,8 +151,38 @@ class CommandForm:
         """
         known = option.default in (None, "", False) or "default" in option.help
         text = option.help + ("" if known else f"  (default {option.default})")
-        ttk.Label(self.frame, text=text, style="Hint.TLabel", wraplength=520,
+        ttk.Label(self.body, text=text, style="Hint.TLabel", wraplength=520,
                   justify="left").grid(row=row, column=3, sticky="w", padx=6)
+
+    def wheel(self, widget: tk.Misc) -> None:
+        """Let the mouse wheel scroll the fields over this widget and all inside it (since 1.32.1).
+
+        Args:
+            widget: The widget; its children get the same binding.
+        """
+        tag = f"form-wheel-{id(self)}"
+        widget.bind_class(tag, "<MouseWheel>", lambda event: self.scroll(-1 if event.delta > 0 else 1))
+        widget.bind_class(tag, "<Button-4>", lambda _event: self.scroll(-1))
+        widget.bind_class(tag, "<Button-5>", lambda _event: self.scroll(1))
+        todo = [widget]
+        while todo:
+            item = todo.pop()
+            if not isinstance(item, ttk.Combobox):        # the wheel there picks a value
+                item.bindtags((*item.bindtags(), tag))
+            todo.extend(item.winfo_children())
+
+    def scroll(self, units: int) -> str:
+        """Scroll the fields, if they are taller than the view.
+
+        Args:
+            units: Lines up (negative) or down (positive).
+
+        Returns:
+            ``break``: the event is handled.
+        """
+        if self.body.winfo_reqheight() > self.canvas.winfo_height():
+            self.canvas.yview_scroll(units, "units")
+        return "break"
 
     def values(self) -> dict[str, object]:
         """Return the current field values.
@@ -280,4 +333,7 @@ class CommandForm:
             return False
         if self.store is not None:
             self.store.save(self.spec.name, self.values())
-        return self.console.run(args, shown)
+        started = self.console.run(args, shown)
+        if started:
+            self.started()
+        return started
