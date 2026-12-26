@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.32.1] - 2026-12-26
+
 ### Fixed
 - The options of a form scroll (scroll bar and mouse wheel); the command
   line and the buttons stay visible below them. Before, options below the
