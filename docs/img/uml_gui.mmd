@@ -93,6 +93,8 @@ classDiagram
   }
   class CommandForm {
     +frame
+    +body
+    +canvas
     +spec
     +console
     +store
@@ -101,9 +103,12 @@ classDiagram
     +ask
     +enqueuer
     +chooser
+    +started
     +init(master, spec, console, store, ask)
     -_field(row, option, value)
     -_help(row, option)
+    +wheel(widget)
+    +scroll(units)
     +values()
     +set_value(dest, value)
     +update_line()
@@ -223,12 +228,17 @@ classDiagram
     +position
     +mode
     +status
+    +clean
+    +ask_close
     +init(master, spec, console, parse, extra)
     +open(position, args)
     +fill(args)
     +form_args()
     +enqueue(first)
     +save_changes()
+    +mark_clean()
+    +changed()
+    +close()
     +picked(entry, start)
   }
   class JobList {
@@ -621,6 +631,7 @@ classDiagram
   Appearance --> SystemLook
   CommandCatalog ..> CommandSpec
   CommandCatalog ..> OptionSpec
+  CommandForm --> Appearance
   CommandForm --> CommandSpec
   CommandForm --> ConsoleView
   CommandForm --> FormStore

@@ -16805,7 +16805,7 @@ Args:
 ~~~text
 _classic(self, widget: tk.Misc) -> None
 
-Colour classic Tk widgets below a widget (text areas, menus, root).
+Colour classic Tk widgets below a widget (text areas, canvases, menus, root).
 
 Args:
     widget: Start of the walk.
@@ -17035,8 +17035,13 @@ and can be copied. *Preview* runs the command with its read-only option
 change files runs only after a confirmation that shows its command line.
 The values of the last run are remembered (:class:`FormStore`).
 
+The fields scroll (scroll bar and mouse wheel, since 1.32.1); the
+command line and the buttons stay visible below them.
+
 Attributes:
     frame: Container of the widgets (place it in the parent).
+    body: Scrolling part with the help text and the fields (since 1.32.1).
+    canvas: Canvas that scrolls :attr:`body` (since 1.32.1).
     spec: The subcommand.
     console: Output pane.
     store: Remembered values, or None.
@@ -17046,6 +17051,7 @@ Attributes:
     enqueuer: Called by *Add to queue* instead of ``queue --add``, or None.
     chooser: Called by *Run* instead of starting directly (e.g. the
         job selection of the shrink tab), or None.
+    started: Called after the command was started (since 1.32.1).
 ~~~
 
 **`__init__`**
@@ -17093,6 +17099,31 @@ Show the help text of an option next to its field.
 Args:
     row: Grid row.
     option: The option.
+~~~
+
+**`wheel`**
+
+~~~text
+wheel(self, widget: tk.Misc) -> None
+
+Let the mouse wheel scroll the fields over this widget and all inside it (since 1.32.1).
+
+Args:
+    widget: The widget; its children get the same binding.
+~~~
+
+**`scroll`**
+
+~~~text
+scroll(self, units: int) -> str
+
+Scroll the fields, if they are taller than the view.
+
+Args:
+    units: Lines up (negative) or down (positive).
+
+Returns:
+    ``break``: the event is handled.
 ~~~
 
 **`values`**
@@ -17948,7 +17979,10 @@ finished* clean the list. The lower part is the shrink form with a
 folder chooser and all options. Its buttons start the job now (*Run*)
 or put it into the queue (*Add to queue*); when a waiting job is being
 changed, *Save changes* replaces it in its place. Both parts are
-separated by a sash. Closing the window only hides it.
+separated by a sash. Closing the window hides it; if the form holds
+changes that were neither started, queued nor saved, *Close* asks first
+(since 1.32.1): *Yes* queues the job (or saves the waiting job being
+changed), *No* drops the changes, *Cancel* keeps the window open.
 
 Attributes:
     window: The dialog window.
@@ -17960,6 +17994,10 @@ Attributes:
     position: Position of the waiting job being changed, or None.
     mode: Text about what the dialog does now.
     status: Result of the last action.
+    clean: Form values when the dialog was opened or its job was last
+        started, queued or saved (since 1.32.1).
+    ask_close: Question of *Close* (title, text) -> True/False/None,
+        replaceable in tests (since 1.32.1).
 ~~~
 
 **`__init__`**
@@ -18044,6 +18082,36 @@ Replace the waiting job being changed by the job of the form.
 
 Returns:
     True if it was replaced.
+~~~
+
+**`mark_clean`**
+
+~~~text
+mark_clean(self) -> None
+
+Remember the form as it is: nothing to ask about on *Close* (since 1.32.1).
+~~~
+
+**`changed`**
+
+~~~text
+changed(self) -> bool
+
+Tell whether the form holds changes not started, queued or saved yet.
+
+Returns:
+    True if a field differs from :attr:`clean`.
+~~~
+
+**`close`**
+
+~~~text
+close(self) -> bool
+
+Hide the window; ask first if the form holds unused changes (since 1.32.1).
+
+Returns:
+    True if the window was hidden.
 ~~~
 
 **`picked`**

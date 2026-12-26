@@ -28,7 +28,10 @@ class JobDialog:
     folder chooser and all options. Its buttons start the job now (*Run*)
     or put it into the queue (*Add to queue*); when a waiting job is being
     changed, *Save changes* replaces it in its place. Both parts are
-    separated by a sash. Closing the window only hides it.
+    separated by a sash. Closing the window hides it; if the form holds
+    changes that were neither started, queued nor saved, *Close* asks first
+    (since 1.32.1): *Yes* queues the job (or saves the waiting job being
+    changed), *No* drops the changes, *Cancel* keeps the window open.
 
     Attributes:
         window: The dialog window.
@@ -40,6 +43,10 @@ class JobDialog:
         position: Position of the waiting job being changed, or None.
         mode: Text about what the dialog does now.
         status: Result of the last action.
+        clean: Form values when the dialog was opened or its job was last
+            started, queued or saved (since 1.32.1).
+        ask_close: Question of *Close* (title, text) -> True/False/None,
+            replaceable in tests (since 1.32.1).
     """
 
     def __init__(self, master: tk.Misc, spec: CommandSpec, console: ConsoleView,
@@ -63,13 +70,13 @@ class JobDialog:
         self.window.title("Shrink jobs")
         self.window.geometry("1200x820")
         self.window.withdraw()
-        self.window.protocol("WM_DELETE_WINDOW", self.window.withdraw)
+        self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.mode = tk.StringVar(master=master)
         self.status = tk.StringVar(master=master)
         header = ttk.Frame(self.window, padding=(8, 8, 8, 0))
         header.pack(fill="x")
         ttk.Label(header, textvariable=self.mode, style="Title.TLabel").pack(side="left")
-        ttk.Button(header, text="Close", command=self.window.withdraw).pack(side="right")
+        ttk.Button(header, text="Close", command=self.close).pack(side="right")
         self.save = ttk.Button(header, text="Save changes", style="Accent.TButton",
                                command=self.save_changes)
         ttk.Label(header, textvariable=self.status, style="Hint.TLabel").pack(side="left", padx=12)
@@ -82,7 +89,10 @@ class JobDialog:
         self.form = CommandForm(panes, spec, console, extra.get("store"),
                                 extra.get("ask") or messagebox.askyesno)
         self.form.enqueuer = self.enqueue
+        self.form.started = self.mark_clean
         panes.add(self.form.frame, weight=2)
+        self.ask_close: Callable[[str, str], bool | None] = messagebox.askyesnocancel
+        self.clean: dict[str, object] = self.form.values()
 
     def open(self, position: int | None = None, args: list[str] | None = None) -> None:
         """Show the dialog for a new job or for a waiting job.
@@ -101,6 +111,7 @@ class JobDialog:
         if args:
             self.fill(args)
         self.status.set("")
+        self.mark_clean()
         self.joblist.refresh()
         self.window.deiconify()
         self.window.lift()
@@ -150,6 +161,7 @@ class JobDialog:
         if args is None:
             return False
         position = self.queue.add(args, front=first)
+        self.mark_clean()
         self.status.set(f"added to the queue as job {position}")
         self.on_change()
         return True
@@ -170,8 +182,42 @@ class JobDialog:
         except ValueError as err:
             self.status.set(f"not saved: {err}")
             return False
+        self.mark_clean()
         self.status.set(f"waiting job {self.position} changed")
         self.on_change()
+        return True
+
+    def mark_clean(self) -> None:
+        """Remember the form as it is: nothing to ask about on *Close* (since 1.32.1)."""
+        self.clean = self.form.values()
+
+    def changed(self) -> bool:
+        """Tell whether the form holds changes not started, queued or saved yet.
+
+        Returns:
+            True if a field differs from :attr:`clean`.
+        """
+        return self.form.values() != self.clean
+
+    def close(self) -> bool:
+        """Hide the window; ask first if the form holds unused changes (since 1.32.1).
+
+        Returns:
+            True if the window was hidden.
+        """
+        if self.changed():
+            what = "save the changed waiting job" if self.position is not None else "add the job to the queue"
+            answer = self.ask_close("Unused changes",
+                                    "The form holds changes that were not run, queued or saved.\n\n"
+                                    f"Yes: {what}\nNo: drop the changes\nCancel: keep the window open")
+            if answer is None:
+                return False
+            if answer and not (self.save_changes() if self.position is not None else self.enqueue()):
+                return False                               # the reason is in the status line
+            if not answer:
+                for dest, value in self.clean.items():
+                    self.form.set_value(dest, value)
+        self.window.withdraw()
         return True
 
     def picked(self, entry: JobEntry, start: bool) -> None:
