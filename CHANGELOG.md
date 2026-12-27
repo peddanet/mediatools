@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.32.2] - 2026-12-27
+
 ### Fixed
 - Documentation brought up to the state of 1.32.1: result table and
   summary of `shrink --media gif` (adopted, replaced, free-name videos;
