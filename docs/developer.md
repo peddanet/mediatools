@@ -1,8 +1,7 @@
 ---
-title: "mediatools 1.2.12 -- Developer Documentation"
+title: "mediatools -- Developer Documentation"
 subtitle: "Architecture, UML, dynamic behaviour, data formats, quality gates and API reference"
 author: "Peter Wein"
-date: "2026-11-09"
 lang: en-GB
 abstract: |
   This document is written for developers who maintain or extend
@@ -15,8 +14,8 @@ abstract: |
   the local configuration file, state diagrams of a player process and
   of a flat link, activity diagrams of the decision logic, all persistent
   data formats, error handling and exit codes, the testing strategy with
-  its test doubles, the five quality gates (format, lint, types, security,
-  tests), the git-flow branching model and the release procedure, and how to
+  its test doubles, the seven quality gates (privacy, shell, format, lint,
+  types, security, tests), the git-flow branching model and the release procedure, and how to
   add a subcommand. The appendix contains the complete API reference,
   generated from the docstrings by `tools/gen_docs.py`.
 toc: true
@@ -70,10 +69,14 @@ mediatools/
   tools/pytest_progress.py  progress bar and slowest tests of pytest (loaded by conftest)
   tools/after-install.sh    called by release.sh after install.sh: reload, status
   tools/gen_docs.py         UML class diagrams + API reference from the code
+  tools/gen_lanes.py        branch lanes of a release and a hotfix (SVG)
+  tools/build_docs.sh       generated files, diagrams and PDFs up to date, one command
+  tools/docs_state.py       tells what in the documentation is outdated or missing
   docs/handbook.md          user handbook (+ PDF)
   docs/developer.md         this document (+ PDF)
   docs/api.md               generated API reference
-  docs/img/                 Mermaid sources (*.mmd) and rendered PNG
+  docs/img/                 Mermaid sources (*.mmd) and rendered PNG; sources.sha256
+                            records the source every PNG was rendered from
 ~~~
 
 # Coding standard
@@ -206,6 +209,7 @@ directory, configuration -- lives in `core`.
 | `DatabaseRenamer` | one-time renaming of databases and their backups, never overwrites |
 | `DatabaseCommand` | the commands `rename-db` and `db-check` (moved out of `Cli` in 1.17.5); `db-check` counts shared database files and rows of other directories, `--fix` calls `ShrinkDatabase.own()` per directory |
 | `HevcEncoder` | ffmpeg in its own process group, progress, abort, validation of exit code, size (at least 2 % of the input), stream, duration and full decode of the output (`DecodeCheck.verify`); message file kept on failure |
+| `_Progress` | encoded position of a running ffmpeg (seconds, frames, last advance), shared by `HevcEncoder` with its watchdog thread |
 | `ShrinkPotential`, `PotentialGroup` | estimate of the remaining potential by level, playing time and bit rate; output share per bit-rate class from the ledger (since 1.9.0, levels since 1.11.0) |
 | `HevcEncoder` stream handling | `-map 0 -c copy -c:V libx265`: only video streams that are not cover pictures are re-encoded; `lost_streams()` compares `MediaProbe.stream_counts()` of input and output (since 1.12.0; `RepairEncoder.KEEP_STREAMS = False`) |
 | `TimeModel` | encoding time `took = a + b_q x length` fitted on the ledger (shared fixed part, one slope per bit-rate class, closed-form least squares); the fixed part counts as measured only with at least 20 videos shorter than 5 min, otherwise times are a range (since 1.11.1) |
@@ -315,6 +319,7 @@ loops.
 | Class | Responsibility |
 |---|---|
 | `GifCommand` | the command `gif`: scan (one item per inode with all its names, largest first, origin and row per name), report, `--convert` in a thread pool (each job runs ffmpeg), `--commit` via `GifCommitter`; recognises GIFs downloaded again by their digest (since 1.20.0); holds a `SleepInhibitor` lock during `--convert` and `--commit` (since 1.21.0); signal contract of `Shrinker.on_signal` (`on_signal`, flags `stop`/`abort`, since 1.22.0); `commit(..., only)` accepts named GIFs only (`--accept-gif`), `not_waiting` gives the reason a GIF is not taken, `explain`/`not_done` write the blocks "will NOT be removed" and "NOT DONE" and the report `accept-not-done_*.txt` (since 1.28.5); `existing_video` finds an `x.mp4` to check, `link_names` links it to every name, `pending` plans unchecked `taken` GIFs once (since 1.30.0) |
+| `Item` | one GIF file found by the scan of `GifCommand`, with all its names (hard links): first name, size, kind of folder, deciding row, the video of a conversion in this run |
 | `GifConverter` | ffmpeg/ffprobe in a session of their own (`start_new_session`), `abort()` kills them; minimum size 64 x 64 (SVT-AV1); transparency (`alphaextract` + `signalstats` YMIN < 255), SVT-AV1 4:2:0 CRF 30 to a hidden temporary name, full decode and frame count, size check, `os.replace`; `adopt` checks an existing `x.mp4` without writing (`CHECKED` = start of its reason, since 1.30.0; since 1.32.0 size, playing time and SSIM via `VideoMatch` instead of the frame count, `UNREADABLE`/`RESIZED` with `fallback`, `OLD_CHECK` for rows decided anew); `make` = adopt or convert, a broken video replaced, another size converted under a free name (since 1.32.0); `still` (framemd5 of every decoded frame: one frame or all equal) and `STILL`, checked in `refusal` after transparency (since 1.31.0) |
 | `OriginFinder` | origin of a folder by the nearest downloader database above it (`medias`, `campaign`, `plain`), read-only, cached per folder |
 | `GifRecords` | table `gifs` in the folder's shrink database; SHA-256 of a file; `free_video_name` (`x.mp4`, `x~2.mp4` ...) and `video_of` (the recorded video of a name, used by accept and reject) since 1.32.0 |
@@ -323,6 +328,7 @@ loops.
 | `ReviewJobs`, `JobResults` | every remembered shrink job (`JobRegistry`) with the waiting GIFs of its set; video jobs and missing folders get a note; distinct total of all jobs (since 1.28.1); `JobResults.counts` (GIF names by status, from `ReviewList.counts`) and `describe()` - what the job does and did (since 1.28.5) |
 | `CommitProgress` | progress line of the accept step every 5 s: GIFs and GB checked of all, GB freed, rate, time left, GIF in work (since 1.28.3) |
 | `GifCommitter` | steps per inode with all scanned names; further names of the inode (e.g. `_flat`), plan as JSON, checked removal (`check` names the reason, since 1.28.5; every name still the same inode, every `.mp4` name the same video): further names replaced by `.mp4` hard links, under `<name>.mp4` / `<name>~N.mp4` if the plain name belongs to another file (`video_target`, since 1.28.5), symlink for folders of the `campaign` downloader, delete elsewhere; `missed` callback for every GIF that stays |
+| `StepName` | one name of a GIF that `GifCommitter` removes: its path, its `.mp4` name and the downloader of its folder |
 | `GifShrinker` | `shrink --media gif`: subclass of `Shrinker` - planning from the GIF scan, `_prepare`/`_complete` per GIF (records in `gifs`, no `files`/`failures`), own summary; background, signals, stop/reload, queue, display, result table and ledger are inherited (since 1.23.0); `_prepare` hands an existing `x.mp4` to the step instead of recording `taken` (since 1.30.0); `_complete` takes the video and how it came about from the encoders' shared `outputs`, drops the names of a replaced broken video, links every name (`link_names`, free names), counts `adopted`/`replaced`/`own` and keeps adopted ones out of the speed measurement (since 1.32.0) |
 | `GifEncoder` | encoder interface of `Shrinker` (`encode`, `failure`, `abort`, `clone`) around `GifConverter`, one per parallel slot; `encode` runs `GifConverter.make` (since 1.32.0; adopt when the target exists since 1.30.0) and records `(video, how, broken)` in `outputs`, shared by `clone` |
 | `VideoMatch` | playing time, frame rate and mean SSIM of a GIF resampled to a video's frame rate (`fps`, `scale`, `ssim` filters), through the converter's abort-aware runner (since 1.32.0) |
@@ -757,8 +763,9 @@ Notes on the configuration (`pyproject.toml`):
   80 % although the report prints "FAIL".
 - **mypy** runs in the moderate mode above; `--strict` is not a gate yet
   (34 findings, mostly missing generic parameters in tests).
-- `python3 tools/gen_docs.py` followed by an unchanged `git status` shows
-  that diagrams and API reference are up to date.
+- The documentation is part of the gate `tests`: `tests/test_docs_current.py`
+  fails while a generated file, a diagram, a PDF or a name is outdated or
+  missing (see *Building the documentation*).
 
 The pre-push hook (`.githooks/pre-push`) runs only when branches are
 pushed, not for tag-only pushes. `git push --no-verify` bypasses it in an
@@ -916,26 +923,55 @@ The remote feature branch is deleted after the merge; the local one with
 
 # Building the documentation
 
-~~~bash
-sudo apt install pandoc texlive-xetex texlive-latex-extra fonts-dejavu librsvg2-bin
-npm install -g @mermaid-js/mermaid-cli
-~~~
-
-`sudo` is needed because apt and a global npm installation write to system
-directories. The build itself runs as normal user:
+One command brings every generated and built file up to date; it runs as
+normal user and writes only below `docs/`:
 
 ~~~bash
 cd ~/Projects/mediatools
-python3 tools/gen_docs.py
-python3 tools/gen_lanes.py
-cd docs/img && for f in *.mmd; do mmdc -i "$f" -o "${f%.mmd}.png" -s 2 -b white; done
-for f in lanes_*.svg; do rsvg-convert -z 2 "$f" -o "${f%.svg}.png"; done
-cd .. && pandoc developer.md api.md -o developer.pdf --pdf-engine=xelatex \
-  --highlight-style=tango --resource-path=.
-pandoc handbook.md -o handbook.pdf --pdf-engine=xelatex --highlight-style=tango \
-  --resource-path=.
-pandoc ci-guide.md -o ci-guide.pdf --pdf-engine=xelatex --resource-path=.
+tools/build_docs.sh
 ~~~
+
+| Step | What it does |
+|---|---|
+| 1 | `tools/gen_docs.py` writes `docs/api.md` and the class diagrams `docs/img/uml_*.mmd` from the code; `tools/gen_lanes.py` writes the branch lanes `docs/img/lanes_*.svg` |
+| 2 | every diagram source in `docs/img` (`.mmd` with `mmdc`, `.svg` with `rsvg-convert`) that changed since its PNG was rendered is rendered again; `docs/img/sources.sha256` records the SHA-256 of every rendered source |
+| 3 | every PDF whose Markdown or images changed is built with pandoc and xelatex (`developer.pdf` from `developer.md` and `api.md`); the SHA-256 of its sources goes into the subject field of the PDF |
+| 4 | `tools/docs_state.py` lists what is still missing (a name no document describes) |
+
+`tools/build_docs.sh --all` renders and builds everything again,
+`tools/build_docs.sh --check` only lists what is outdated (exit code 1).
+What is current is not touched, so a second run changes no file.
+
+The tools are needed once (`sudo` because apt and a global npm installation
+write to system directories):
+
+~~~bash
+sudo apt install pandoc texlive-xetex texlive-latex-extra fonts-dejavu librsvg2-bin
+sudo npm install -g @mermaid-js/mermaid-cli
+~~~
+
+## The documentation cannot fall behind the code
+
+`tests/test_docs_current.py` runs in the gate `tests` - locally, in the
+pre-push hook, in `tools/release.sh` and in CI - and fails with the name of
+the file and the command to run while one of these is not true
+(`tools/docs_state.py`, class `DocsState`):
+
+| Check | Fails when |
+|---|---|
+| `generated` | `docs/api.md` or a class diagram differs from what `tools/gen_docs.py` writes now: a class, method, signature or docstring changed without the reference |
+| `names` | a module is not in the module tree of the handbook, a class is not named in this document, a command or an option of the command line (all that `--help` shows) is not named in the handbook |
+| `images` | a diagram source changed after its PNG was rendered, or its PNG is missing |
+| `pdf` | a PDF was built from another Markdown or other images than the committed ones |
+| `titles` | the title block of the handbook or of this document names a release or a date |
+
+The generator writes the same text with every supported Python version and
+for every release (a default that equals the package version is written as
+`__version__`), so the comparison holds on every PC and in both CI jobs.
+The checks compare names and files; whether a sentence still describes the
+behaviour is a matter of the review. `docs/ci-guide.md` and `docs/eta.md`
+describe one state each (their title says which) and are only checked for
+their PDF.
 
 # Release procedure
 

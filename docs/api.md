@@ -2505,7 +2505,7 @@ Attributes:
 **`__init__`**
 
 ~~~text
-__init__(self, control: RunControl, installed: str = '1.15.4') -> None
+__init__(self, control: RunControl, installed: str = __version__) -> None
 
 Remember the job and the installed release.
 
@@ -2784,7 +2784,7 @@ Attributes:
 **`__init__`**
 
 ~~~text
-__init__(self, package_dir: str | None = None, version: str = '1.15.4')
+__init__(self, package_dir: str | None = None, version: str = __version__)
 
 Locate the imported package.
 

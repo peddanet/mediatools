@@ -5,6 +5,34 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.32.3] - 2026-12-27
+
+### Fixed
+- The documentation can no longer fall behind the code: the new test
+  `tests/test_docs_current.py` (gate `tests`, so also pre-push hook,
+  `tools/release.sh` and CI) fails while the API reference or a class
+  diagram differs from the generator's output, a module, class, command or
+  option is not named in the handbook or the developer documentation, a
+  diagram was not rendered from its present source
+  (`docs/img/sources.sha256`), a PDF was not built from the committed
+  Markdown and images (SHA-256 in the subject field of the PDF), or a title
+  names a release. `tools/build_docs.sh` brings everything up to date with
+  one command and touches only what changed; `tools/docs_state.py` lists
+  what is outdated.
+- `tools/gen_docs.py` writes the same files with every supported Python
+  version and for every release (generated methods in a fixed order,
+  members only newer interpreters add left out, a default that equals the
+  package version written as `__version__` - the API reference showed
+  `1.15.4`).
+- Found by the new check and added: classes `Item`, `StepName` and
+  `_Progress` in the developer documentation; `flatten --no-abbrev`,
+  `sync --no-report` and the command `mediatools privacy` in the handbook;
+  the class diagram of `gui` rendered from the present code (it was
+  outdated; seven further diagrams rendered again). Handbook and developer
+  documentation no longer carry release 1.2.12 and its date in their
+  title; the developer documentation names seven quality gates, not five.
+  `docs/eta.md` names its fonts itself, so its PDF needs no extra options.
+
 ## [1.32.2] - 2026-12-27
 
 ### Fixed
