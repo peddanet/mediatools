@@ -25,6 +25,8 @@ linkcolor: blue
 urlcolor: blue
 geometry: margin=2.2cm
 fontsize: 11pt
+mainfont: DejaVu Serif
+monofont: DejaVu Sans Mono
 ---
 
 # Reading guide

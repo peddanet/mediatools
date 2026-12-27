@@ -796,7 +796,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # development venv,
 git config core.hooksPath .githooks      # pre-push hook runs the gates
 tools/check.sh                           # privacy, shell, format, lint, types, security,
                                          # tests (needs ffmpeg, rsync, rsnapshot, shellcheck)
-python3 tools/gen_docs.py                # UML class diagrams + API reference
+tools/build_docs.sh                      # API reference, diagrams and PDFs up to date
+                                         # (the tests fail while they are not)
 ```
 
 `tools/check.sh` activates `.venv` itself for its run; to call

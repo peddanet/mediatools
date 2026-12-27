@@ -12,6 +12,14 @@ Output (relative to the repository root):
 Run from the repository root::
 
     python3 tools/gen_docs.py
+
+The output does not depend on the Python version or on the release that is
+being built: members that only newer interpreters add to a class are left
+out, generated methods (dataclasses) come in a fixed order, and a default
+that equals the package version is written as ``__version__``.
+``tests/test_docs_current.py`` compares the committed files with
+:meth:`DocGenerator.outputs`, so a class, method or docstring cannot change
+without the reference and the diagrams.
 """
 from __future__ import annotations
 
@@ -26,6 +34,9 @@ from collections.abc import Callable
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+GENERATED = ("__init__", "__repr__", "__eq__", "__lt__", "__le__", "__gt__", "__ge__",
+             "__setattr__", "__delattr__", "__hash__")   # fixed order of methods without source
+INTERPRETER_ONLY = frozenset({"__replace__", "__annotate__", "__annotate_func__"})   # Python 3.13+
 PACKAGES = ("core", "shrink", "dupes", "gifs", "triage", "broken", "flatten", "sync", "snapshot", "update", "gui")
 
 
@@ -34,12 +45,15 @@ class DocGenerator:
 
     Attributes:
         classes: Mapping sub-package name to list of ``(module, class)``.
+        version: Release of the package; a default with this value is
+            written as ``__version__``.
     """
 
     def __init__(self) -> None:
         """Import all modules and collect the classes defined in them."""
         self.classes: dict[str, list[tuple[str, type]]] = {}
         base = importlib.import_module("mediatools")
+        self.version = str(base.__version__)
         for info in pkgutil.walk_packages(base.__path__, "mediatools."):
             if info.name.endswith("__main__"):
                 continue      # importing it would run the CLI
@@ -65,24 +79,30 @@ class DocGenerator:
             return []
         return re.findall(r"^    (\w+):", match.group(1), re.MULTILINE)
 
-    @staticmethod
-    def methods(klass: type) -> list[tuple[str, object]]:
+    @classmethod
+    def methods(cls, klass: type) -> list[tuple[str, object]]:
         """List the functions defined directly in a class.
 
         Args:
             klass: Class to inspect.
 
         Returns:
-            ``(name, function)`` pairs in source order.
+            ``(name, function)`` pairs: the written ones in source order, then
+            the generated ones (no source, e.g. of a dataclass) in the order
+            of :data:`GENERATED`, others by name. Members that only some
+            Python versions add (:data:`INTERPRETER_ONLY`) are left out.
         """
-        out = []
+        written, generated = [], []
         for name, value in klass.__dict__.items():
             func = value.__func__ if isinstance(value, (staticmethod, classmethod)) else value
             if isinstance(value, property):
                 func = value.fget
-            if inspect.isfunction(func):
-                out.append((name, func))
-        return out
+            if not inspect.isfunction(func) or name in INTERPRETER_ONLY:
+                continue
+            (written if cls._source(func) else generated).append((name, func))
+        generated.sort(key=lambda pair: (GENERATED.index(pair[0]) if pair[0] in GENERATED
+                                         else len(GENERATED), pair[0]))
+        return written + generated
 
     @staticmethod
     def _source(obj: object) -> str:
@@ -164,8 +184,7 @@ class DocGenerator:
                     out.append("")
         return "\n".join(out)
 
-    @staticmethod
-    def _default(value: object) -> str:
+    def _default(self, value: object) -> str:
         """Render a parameter default in a short, reproducible form.
 
         Args:
@@ -173,16 +192,18 @@ class DocGenerator:
 
         Returns:
             Function name instead of ``<function … at 0x…>``; ``frozenset(…)``
-            instead of the (unordered, long) element list.
+            instead of the (unordered, long) element list; ``__version__``
+            instead of the release number, which changes with every release.
         """
+        if value == self.version and isinstance(value, str):
+            return "__version__"
         if callable(value):
             return getattr(value, "__qualname__", "callable")
         if isinstance(value, frozenset):
             return "frozenset(...)"
         return repr(value)
 
-    @classmethod
-    def signature(cls, name: str, func: Callable[..., object]) -> str:
+    def signature(self, name: str, func: Callable[..., object]) -> str:
         """Render a signature, one parameter per line if it is long.
 
         Args:
@@ -206,7 +227,7 @@ class DocGenerator:
                                 else inspect.formatannotation(annotation))
             if param.default is not param.empty:
                 separator = "=" if param.annotation is param.empty else " = "
-                text += separator + cls._default(param.default)
+                text += separator + self._default(param.default)
             params.append(text)
         returns = ""
         if sig.return_annotation is not sig.empty:
@@ -218,15 +239,22 @@ class DocGenerator:
         body = ",\n".join("    " + p for p in params)
         return f"{name}(\n{body},\n){returns}"
 
+    def outputs(self) -> dict[str, str]:
+        """Render every generated file without writing it.
+
+        Returns:
+            Mapping of the path below the repository root to the file content.
+        """
+        out = {f"docs/img/uml_{package}.mmd": self.mermaid(package) for package in ("cli", *PACKAGES)}
+        out["docs/api.md"] = self.api_markdown()
+        return out
+
     def write(self) -> None:
         """Write all Mermaid files and the API reference."""
-        img = os.path.join(ROOT, "docs", "img")
-        os.makedirs(img, exist_ok=True)
-        for package in ("cli", *PACKAGES):
-            with open(os.path.join(img, f"uml_{package}.mmd"), "w", encoding="utf-8") as handle:
-                handle.write(self.mermaid(package))
-        with open(os.path.join(ROOT, "docs", "api.md"), "w", encoding="utf-8") as handle:
-            handle.write(self.api_markdown())
+        os.makedirs(os.path.join(ROOT, "docs", "img"), exist_ok=True)
+        for path, text in self.outputs().items():
+            with open(os.path.join(ROOT, path), "w", encoding="utf-8") as handle:
+                handle.write(text)
 
 
 if __name__ == "__main__":

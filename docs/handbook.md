@@ -1,8 +1,7 @@
 ---
-title: "mediatools 1.2.12 -- Handbook"
+title: "mediatools -- Handbook"
 subtitle: "Architecture, operation and safety design of shrink, progress, triage, flatten, sync and snapshot"
 author: "Peter Wein"
-date: "2026-11-09"
 lang: en-GB
 abstract: |
   mediatools is a Python package (standard library only) with subcommands
@@ -263,6 +262,14 @@ into the cache folder (one message), and never overwrites an existing one.
 `mediatools where` prints every place with its full path, the layout in
 use and the size of the privacy lists, so no folder has to be remembered.
 In the GUI the same is in *Maintenance > Settings... > Folders*.
+
+`mediatools privacy` is a command for developers: it prints where the deny
+and the allow list of the privacy scan lie (`privacy/denylist.txt`,
+`privacy/allowlist.txt` in the configuration folder) and how many terms
+each holds - never the terms. `mediatools privacy --edit deny` or
+`--edit allow` opens that list in `$EDITOR` (`nano` if unset) and creates it
+with an explanatory header if it is missing. The lists never leave the PC;
+`tools/check.sh` reads them in its gate `privacy`.
 
 **Moving the data of older releases.** Releases before 1.5.0 kept
 everything in `~/scripts/mediatools.d`. While data is there, mediatools
@@ -1854,9 +1861,14 @@ unit are linked with their unchanged name, so `_flat` is complete.
 mediatools flatten ~/Pictures/collection --dry-run
 mediatools flatten ~/Pictures/collection
 mediatools flatten ~/Pictures/collection --prune
+mediatools flatten ~/Pictures/collection --no-abbrev
 mediatools flatten --undo \
   ~/.local/share/mediatools/plans/flatten_2026-11-03_13-12-52.tsv
 ~~~
+
+`--no-abbrev` never shortens a folder name: the abbreviations of
+`[flatten] abbreviations` are not used at naming level 1 (see *Naming*); a
+name that is too long is then cut at level 2 or 3 at once.
 
 ## Naming
 
@@ -2308,6 +2320,9 @@ when the master directory is synchronised as a whole.
 | `unique` | only copy anywhere -- keep unless known obsolete |
 | `duplicate` | identical content elsewhere on the target (different inode) |
 | `hardlinked` | another name of the same inode exists on the target |
+
+`--no-report` skips this report: the copy runs, the target is not searched
+for files that exist only there.
 
 Content identity: equal size, then SHA-256 of first and last MiB, then full
 SHA-256. With `--find-duplicates` all groups of identical files in different
@@ -2767,6 +2782,7 @@ instead of opening windows on the desktop.
 | `test_queue_pause.py` | stopped, aborted, failed or crashed queue job back as paused entry; *Stop, then next* order; `stop --now` (SIGTERM) |
 | `test_release_1213.py` | workflow triggers and Python matrix |
 | `test_release_1310.py` | single-image check (one frame, equal frames, motion, unreadable file); an existing `x.mp4` of a single image is neither adopted nor touched; a run leaves single images as GIFs and does not try them again; `--reject-still` takes back the conversions of single images and every name of their data, leaves moving GIFs, reports progress; option conflicts; not in the job form |
+| `test_docs_current.py` | the documentation belongs to the code: API reference and class diagrams equal the generator's output, every module, class, command and option is named, every PNG and PDF was built from the committed sources, no release number in a title; the checks themselves on an invented repository |
 | `test_release_1321.py` | the form scrolls by wheel only while it is taller than the view, a list box keeps the wheel; *Close* of the job dialog hides at once without changes, asks with changes: queue, save the waiting job, drop, stay open, stay open when the job cannot be queued |
 | `test_release_1320.py` | fixed-rate copy matches (time, SSIM), other animation and broken files do not; old frame-count rows checked again and adopted; an `x.mp4` of another size stays and the GIF gets `x~2.mp4` (reject deletes only that, accept keeps it); a broken `x.mp4` replaced under every name; `gif --convert` the same |
 | `test_release_1300.py` | an existing `x.mp4` checked: every reason (decoding, size, playing time, pictures, padded size, not smaller, refusal, abort; rules of 1.32.0); candidates (one regular file for all names, not a link, not the GIF itself); old `taken` rows planned once, checked ones only when changed or the video is gone; `gif --convert` and `shrink --media gif` adopt, link further names, record the reason, never touch a foreign video; accept removes an adopted GIF |

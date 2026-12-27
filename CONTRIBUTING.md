@@ -186,6 +186,10 @@ applies them and runs `tools/release.sh` with that part and message.
 2. No new runtime dependencies - standard library only; external programs
    (ffmpeg, rsync, gio, players) are called with argument lists, never
    through a shell.
-3. Every behaviour change comes with a test in `tests/`; regenerate the
-   diagrams and API reference with `python3 tools/gen_docs.py`.
+3. Every behaviour change comes with a test in `tests/` and with its
+   documentation in the same change: describe it in the handbook or the
+   developer documentation, then run `tools/build_docs.sh` (API reference,
+   diagrams, PDFs) and commit what it changed. `tests/test_docs_current.py`
+   fails in the gate `tests` while a generated file, a diagram, a PDF or the
+   name of a module, class, command or option is missing or outdated.
 4. Safety rules in the README ("Safety model") must not be weakened.
