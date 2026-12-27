@@ -5,6 +5,8 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.32.3] - 2026-12-27
+
 ### Fixed
 - The documentation can no longer fall behind the code: the new test
   `tests/test_docs_current.py` (gate `tests`, so also pre-push hook,
