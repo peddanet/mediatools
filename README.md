@@ -291,8 +291,9 @@ command line can do, the window can do as well:
   lines with a progress bar, the space read, written and freed by all runs,
   the queue, the end of its log, and the buttons *Stop after current file*,
   *Abort now* and *Reload installed release*. *New job...* opens the shrink
-  form for videos or GIFs. The shrink keeps running when the window is
-  closed.
+  form for videos or GIFs; its options scroll, and *Close* asks before it
+  drops changes that were neither run, queued nor saved (since 1.32.1).
+  The shrink keeps running when the window is closed.
 * **Review GIF results** (menu Jobs, and the button *Review N GIFs...* while
   GIFs wait; since 1.28.0, by job since 1.28.1): every shrink job with its
   waiting GIFs; choose one, read what it does and did, and see its
@@ -304,7 +305,7 @@ command line can do, the window can do as well:
   *Settings...*, *Check databases...* (db-check), *Rename databases...*
   (rename-db), *Log and report files...*, *Update...* and the application
   menu entry. Each opens a window of its own: a form with a field per
-  option, the command line that will run (*Copy command* puts it on the
+  option (the fields scroll, since 1.32.1), the command line that will run (*Copy command* puts it on the
   clipboard), *Run*, and *Preview* for commands with `--dry-run`, `--list`
   or `--report-only`; *savings* shows the freed space per session or per
   day, *files* lists logs, reports, flatten plans and state files (*Use as

@@ -5,6 +5,17 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+## [1.32.2] - 2026-12-27
+
+### Fixed
+- Documentation brought up to the state of 1.32.1: result table and
+  summary of `shrink --media gif` (adopted, replaced, free-name videos;
+  what `TAKEN` means now), the frame-count rule only for videos
+  mediatools encodes, free `.mp4` names of hard-linked GIFs and their
+  links, the GIF results text of the review, the module overview with the
+  packages `gifs` and `gui`, and the GUI section of the README (scrolling
+  forms, *Close* of the job dialog).
+
 ## [1.32.1] - 2026-12-26
 
 ### Fixed

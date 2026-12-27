@@ -184,6 +184,10 @@ directory, configuration -- lives in `core`.
 | `SelfRestart` | switch of a running shrink to the installed release: `--version` probe, command line (`--foreground -y --continue-log`), `os.execv` (same PID) |
 | `DecodeCheck` | `verify()`: full decode of an output, any error line or timeout = failure; `unusable()`: trial decode of the first 10 s (`ffmpeg -t 10 -i FILE -f null -`); 10 or more error lines = data not decodable; no verdict if ffmpeg is missing or times out |
 | `DurationCache` | ffprobe durations keyed by path, size and mtime (shared by triage and shrink) |
+| `CodecCache` | video codec per path, size and mtime: repeated shrink plans skip ffprobe |
+| `ProgressBase` | work done for the job before this process, the start of the progress line |
+| `StatusFile` | location and last update of the progress status file (`status`, GUI) |
+| `VersionInfo` | version string; tells an installed release from a source checkout |
 | `ProgressBar` | two-line terminal display (run and current file), pending stop, status file for `attach` |
 | `RunStatus` | `mediatools status`: running release from the last version line of the job's log, installed release, advice (up to date / reload / restart), pending requests |
 | `RunControl` | PID/stop/restart/status files of a running job, refuses a second live job of the same name, hands its registration over on a release switch, background mode (fork, `setsid`), sleep lock in the working process |
@@ -220,6 +224,7 @@ directory, configuration -- lives in `core`.
 | `JobChooser` | selection of an earlier job for a plain `mediatools shrink` |
 | `SlotTable`, `RunningEncode` | bookkeeping of parallel encodes: free slots, running futures, inodes, folders |
 | `ThroughputLog` | measured encoding speed and size ratio for estimates |
+| `RecentSpeed` | encoding speed of the recent running time, read from the ledger (ETA of the progress line) |
 | `SpaceTally` | read, written and freed space of the session and in total (space line), from the ledger or the logs |
 | `SavingsLog`, `Savings` | freed space per session, per day and in total, read from the result tables of the shrink logs (`mediatools savings`) |
 | `ShrinkState` | typed collection of the run helpers (caches, throughput, result table, trial decode) |

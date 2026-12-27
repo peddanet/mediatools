@@ -458,6 +458,14 @@ src/mediatools/
     selfrestart.py    SelfRestart      switch a running job to the installed release
     walker.py         TreeWalker       sorted os.walk with skip rules
     prompt.py         Prompt           yes/no, choice and text questions, --yes, GUI announcement
+    codeccache.py     CodecCache       cached video codecs for repeated scans
+    datamigration.py  DataMigration    moves data of releases before 1.5.0 to the XDG places
+    durationcache.py  DurationCache    cached video durations (--min-seconds, estimates)
+    placesreport.py   PlacesReport     all places where mediatools keeps files (where)
+    privacylists.py   PrivacyLists     The two local lists of the privacy scan
+    progressbase.py   ProgressBase     work done for a job before this process
+    statusfile.py     StatusFile       Location and last update of the progress status file
+    versioninfo.py    VersionInfo      version: installed release or source checkout
   shrink/
     database.py       ShrinkDatabase   per-directory database, schema migration
     dbrenamer.py      DatabaseRenamer  one-time renaming of databases
@@ -469,6 +477,26 @@ src/mediatools/
     fileresult.py     FileResult       outcome of one video
     resulttable.py    ResultTable      framed result table, report file
     progress.py       ProgressReport   read-only done/todo lists
+    dbcommand.py      DatabaseCommand  commands rename-db and db-check
+    estimatecommand.py EstimateCommand command estimate
+    jobchooser.py     JobChooser       choose an earlier job for a plain shrink
+    jobregistry.py    JobRegistry      remembered shrink jobs with settings and progress
+    jobspec.py        JobSpec          Which videos a shrink job covers: root and filters
+    jobsuggester.py   JobSuggester     shrink jobs suggested from an estimate
+    ledger.py         Ledger           append-only record of every finished video
+    ledgerrow.py      LedgerRow        One entry of the ledger: a finished video
+    logbackfill.py    LogBackfill      ledger entries rebuilt from old shrink logs
+    options.py        ShrinkOptions    Settings of a shrink run
+    potential.py      ShrinkPotential  space shrinking could still free
+    queuecommand.py   QueueCommand     command queue: jobs one after the other
+    recentspeed.py    RecentSpeed      encoding speed of the recent running time (ETA)
+    savings.py        Savings          space saved in one session or day
+    savingslog.py     SavingsLog       space saved per session and day
+    shrinkqueue.py    ShrinkQueue      Shrink jobs waiting to run one after the other
+    slottable.py      SlotTable        parallel encode slots of a run
+    spacetally.py     SpaceTally       read, written and freed space
+    throughput.py     ThroughputLog    Measured encoding speed, used for time estimates
+    timemodel.py      TimeModel        encoding time from playing time and resolution
   triage/
     candidates.py     CandidateFinder  lazy search by duration
     player.py         PlayerSession    one process per clip, classification
@@ -504,13 +532,70 @@ src/mediatools/
     rsync_runner.py   RsyncRunner      rsync command, dry-run parsing
     target_report.py  TargetReport     target-only files, duplicate check
     syncer.py         Syncer           checks, dry run, transfer, report
+  gifs/
+    command.py        GifCommand       command gif: scan, report, convert, commit
+    converter.py      GifConverter     encode one GIF to AV1, checks; adopt an existing x.mp4
+    videomatch.py     VideoMatch       playing time and SSIM of GIF and video (since 1.32.0)
+    records.py        GifRecords       table gifs in the folder's shrink database
+    origin.py         OriginFinder     which downloader manages a folder
+    shrinker.py       GifShrinker      GIFs as a media class of shrink (GifEncoder: the step)
+    committer.py      GifCommitter     remove accepted GIFs or leave a link
+    commitprogress.py CommitProgress   progress lines of accept
+    rejecter.py       GifRejecter      reject: the video goes, the GIF stays
+    reviewlist.py     ReviewList       converted GIFs waiting for accept, per folder
+    reviewjobs.py     ReviewJobs       shrink jobs and their GIF results (read only)
+  gui/
+    app.py            MediaToolsApp    main window, menus
+    launcher.py       GuiLauncher      checks requirements, starts the GUI
+    appearance.py     Appearance       font size, colour scheme, ttk styles
+    systemlook.py     SystemLook       scheme and accent colour of the desktop
+    catalog.py        CommandCatalog   subcommands read from the argument parser
+    commandspec.py    CommandSpec      one subcommand as the GUI shows it
+    optionspec.py     OptionSpec       one argument as the GUI shows it
+    commandform.py    CommandForm      form of a command: fields (scrolling), run, preview
+    formstore.py      FormStore        last form values between sessions
+    consoleview.py    ConsoleView      live output, answers, cancel
+    choicedialog.py   ChoiceDialog     question of a running command
+    jobrunner.py      JobRunner        runs one command, collects its output
+    toolwindow.py     ToolWindow       window of its own for a form or panel
+    jobdialog.py      JobDialog        shrink jobs and the form to add or change one
+    joblist.py        JobList          shrink jobs so far, with progress
+    queuelist.py      QueueList        the shrink queue in processing order
+    shrinkpanel.py    ShrinkPanel      dashboard of the shrink run
+    shrinkmonitor.py  ShrinkMonitor    state of the run: process, progress, log, space
+    shrinkreading.py  ShrinkReading    one reading of the run
+    logarea.py        LogArea          end of a log, read only
+    reviewpanel.py    ReviewPanel      review of converted GIFs per job
+    snapshotpanel.py  SnapshotPanel    states on the backup disk, run, restore
+    savingspanel.py   SavingsPanel     space freed per session or day
+    filespanel.py     FilesPanel       logs, reports, plans, state files
+    configpanel.py    ConfigPanel      mediatools.ini as text
+    settingsdialog.py SettingsDialog   Settings: sections instead of the INI text
+    settingscatalog.py SettingsCatalog sections and fields of Settings
+    settingfield.py   SettingField     one INI value as a field
+    settingsmodel.py  SettingsModel    load, check, save the settings (no Tk)
+    updatebar.py      UpdateBar        offers a restart after an update
+    desktopentry.py   DesktopEntry     entry in the application menu
+    mimeapps.py       MimeApps         programs declaring a file type
+    opener.py         Opener           opens files with the default application
+    copymenu.py       CopyMenu         copy text from any part of the window
   snapshot/
+    command.py        SnapshotCommand  command snapshot and its subcommands
     settings.py       SnapshotSettings validated [snapshot] values
     rsnapconf.py      RsnapshotConf    generated rsnapshot.conf, configtest
     syncprobe.py      SyncProbe        rsync dry run: volume, removals
     schedule.py       LevelSchedule    which levels are due
     snapshotter.py    Snapshotter      check / adopt / init / run / status
     trigger.py        SystemdTrigger   user unit started by the disk mount
+    entry.py          SnapshotEntry    one state of the source on the backup disk
+    listing.py        SnapshotListing  the states on the backup disk
+    restorer.py       SnapshotRestorer copy files back from a state
+  dupes/
+    command.py        DuplicatesCommand command duplicates and its options
+    finder.py         DuplicateFinder  exact and likely duplicate videos of a tree
+    hashcache.py      HashCache        SHA-256 cache by path, size and time
+    linker.py         DuplicateLinker  identical copies become hard links
+    nametokens.py     NameTokens       identifying parts of a name: IDs, hashes
 ~~~
 
 Design principles:
@@ -578,10 +663,14 @@ each file is the step of the [gif](#gif) chapter: `x.mp4` next to the GIF,
 the GIF stays; hard-linked names are encoded once; GIFs in folders of a
 downloader with a `medias` table are left alone. `--min-size` defaults to
 `1M` for GIFs, `--jobs` to `[shrink] gif_jobs`, else a quarter of the CPU
-threads. Status in the result table: `gif` (converted), `TRANSP`
+threads. Status in the result table: `gif` (converted; also an existing
+`x.mp4` adopted, a broken one replaced, or a video under a free name
+`x~2.mp4` next to an `x.mp4` of another size - the summary line counts these
+three apart, since 1.32.0), `TRANSP`
 (transparent, left alone), `STILL` (a single image, left alone, since
 1.31.0), `SMALL` (below 64 x 64 pixels), `LARGER`,
-`FAILED`, `TAKEN` (an `x.mp4` existed). The GIFs go only with `shrink
+`FAILED`, `TAKEN` (an `x.mp4` exists that is not this GIF's video: other
+playing time or pictures, or not smaller; since 1.32.0). The GIFs go only with `shrink
 --media gif --accept`, which is `gif --commit`. Options of the video kind
 (`--crf`, `--preset`, `--threads`, `--ext`, `--min-seconds`,
 `--newer-than`, `--order`, `--keep-copies`) have no effect on a GIF run.
@@ -1945,8 +2034,9 @@ decision was made by eye. Every frame keeps its display time
 | review | GUI *Jobs > Review GIF results...* (since 1.28.0): play GIF and video, *Reject* what is not good; or play some videos by hand | rejected: `x.mp4` deleted, status `rejected` |
 | `--commit` | check every GIF again (size and SHA-256 as recorded, video present), plan, question, remove | the GIFs, `_flat` names |
 
-A video is kept only if it decodes, has exactly as many frames as the GIF
-and is **smaller**. GIFs with transparent pixels are not converted - MP4
+A video that mediatools encodes is kept only if it decodes, has exactly as
+many frames as the GIF and is **smaller** (an existing `x.mp4` is judged by
+size, playing time and pictures instead, see below). GIFs with transparent pixels are not converted - MP4
 video has no transparency (status `transparent`). A GIF that shows a single
 image is not converted either (status `still`, since 1.31.0): it has exactly
 one frame, or every frame decodes to the same pixels (`ffmpeg -f framemd5`,
@@ -1986,7 +2076,9 @@ size changed.
 **Hard links.** Several names of one GIF file (hard links, e.g. a second
 folder tree that shares the data) are one entry: the report counts the file
 once and names the number of further names, `--convert` encodes it once and
-gives every name its `.mp4` name as a hard link of the one video, and
+gives every name its `.mp4` name as a hard link of the one video (if that
+name is another file, the first free one of `x~2.mp4`, `x~3.mp4` ...;
+since 1.32.0), and
 `--commit` removes all names together - each by the rule of its own folder
 (see below). Removing only some names would free nothing. If one name lies
 in a folder of the downloader with a `medias` table, the whole file is left
@@ -2004,7 +2096,7 @@ subfolders, hidden ones included):
 | Origin | Recognised by | What `--commit` does |
 |---|---|---|
 | downloader with a `medias` table | table `medias` with the columns `filename` and `downloaded` | nothing - these GIFs are left alone (the downloader keeps track by its database, and there are only a few GIFs) |
-| downloader with `campaign` tables | tables `campaign` and `post_tier` | the GIF becomes a symbolic link `x.gif -> x.mp4`: a check whether `x.gif` exists still succeeds; the link takes no space |
+| downloader with `campaign` tables | tables `campaign` and `post_tier` | the GIF becomes a symbolic link `x.gif -> x.mp4` (to the recorded video name, e.g. `x~2.mp4`, since 1.32.0): a check whether `x.gif` exists still succeeds; the link takes no space |
 | none | - | the GIF is deleted |
 
 **Removing the GIFs.** `--commit` stores its plan in
@@ -2054,7 +2146,8 @@ recently active first, with the number of GIFs waiting for accept (status
 is gone are grey; the newest job with waiting GIFs is chosen at first.
 Below the lists a text says what the chosen job does - its command line
 and its effect - and what it did so far: its GIF names by status
-(converted and waiting, accepted, rejected, `.mp4` name taken,
+(converted and waiting, accepted, rejected, not converted because of an
+`x.mp4` that is not the GIF's video,
 single image, transparent, too small, not smaller, failed) and the GIFs
 left alone in
 downloader folders. A grey job can be chosen to read this text (since
